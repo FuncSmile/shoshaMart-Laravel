@@ -1,0 +1,41 @@
+# Secrets never enter the build context. .env.example is kept: the assets stage
+# copies it to boot artisan for the wayfinder route generation.
+.env
+.env.*
+!.env.example
+
+# Rebuilt inside the image.
+vendor
+node_modules
+public/build
+public/hot
+public/storage
+
+# Host state that must not leak into the image.
+storage/app/public/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/testing/*
+storage/framework/views/*
+storage/logs/*
+bootstrap/cache/*
+database/database.sqlite
+
+.git
+.gitattributes
+.gitignore
+.github
+
+# Agent tooling and local scratch files.
+.agents
+.claude
+.claude-flow
+.gemini
+.swarm
+shoshamart-wal
+test-login.php
+
+# Not needed at runtime.
+Dockerfile
+docker-compose.yml
+.dockerignore

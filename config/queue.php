@@ -35,6 +35,12 @@ return [
             'driver' => 'sync',
         ],
 
+        // Used by the test suite so dispatching a job never reaches Redis or an
+        // external gateway. Assert on dispatches with Queue::fake() instead.
+        'null' => [
+            'driver' => 'null',
+        ],
+
         'database' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),

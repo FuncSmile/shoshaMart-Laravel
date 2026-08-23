@@ -1,0 +1,151 @@
+# Values below are read from the project's .env by Compose itself.
+# APP_KEY has no default on purpose: an empty key breaks session and cookie
+# encryption in ways that only surface once someone tries to log in.
+
+x-app-environment: &app-environment
+  APP_NAME: ${APP_NAME:-ShoshaMart}
+  APP_ENV: ${APP_ENV:-local}
+  APP_KEY: ${APP_KEY:?APP_KEY kosong. Jalankan "php artisan key:generate" dulu, atau salin nilainya dari .env}
+  APP_DEBUG: ${APP_DEBUG:-true}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  APP_LOCALE: ${APP_LOCALE:-en}
+
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-debug}
+
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: 3306
+  DB_DATABASE: ${DB_DATABASE:-shoshamart}
+  DB_USERNAME: ${DB_USERNAME:-shoshamart}
+  DB_PASSWORD: ${DB_PASSWORD:-secret}
+
+  # predis, not phpredis: the image ships no phpredis extension.
+  REDIS_CLIENT: predis
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+
+  QUEUE_CONNECTION: redis
+  CACHE_STORE: database
+  SESSION_DRIVER: database
+
+  FONNTE_TOKEN: ${FONNTE_TOKEN:-}
+  FONNTE_GROUP_ID: ${FONNTE_GROUP_ID:-}
+  FONNTE_THROTTLE_SECONDS: ${FONNTE_THROTTLE_SECONDS:-3}
+  FONNTE_QUEUE: ${FONNTE_QUEUE:-whatsapp}
+
+  CLOUDINARY_URL: ${CLOUDINARY_URL:-}
+  CLOUDINARY_UPLOAD_PRESET: ${CLOUDINARY_UPLOAD_PRESET:-ml_default}
+  BLOB_READ_WRITE_TOKEN: ${BLOB_READ_WRITE_TOKEN:-}
+
+x-php-build: &php-build
+  context: .
+  target: runtime
+  args:
+    PHP_VERSION: ${PHP_VERSION:-8.4}
+    NODE_VERSION: ${NODE_VERSION:-22}
+
+services:
+  # One-shot. Both app and queue wait for this to exit cleanly, so no container
+  # ever talks to a half-migrated schema.
+  migrate:
+    build: *php-build
+    image: shoshamart-app
+    environment: *app-environment
+    command: ["php", "artisan", "migrate", "--force"]
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - storage-logs:/var/www/html/storage/logs
+
+  app:
+    build: *php-build
+    image: shoshamart-app
+    environment: *app-environment
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - storage-logs:/var/www/html/storage/logs
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.4}
+        NODE_VERSION: ${NODE_VERSION:-22}
+    image: shoshamart-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # Single worker on purpose. The Fonnte throttle paces sends at one message
+  # every FONNTE_THROTTLE_SECONDS across all workers, so a second worker would
+  # add contention without adding throughput.
+  queue:
+    build: *php-build
+    image: shoshamart-app
+    environment: *app-environment
+    restart: unless-stopped
+    command:
+      - php
+      - artisan
+      - queue:work
+      - redis
+      - --queue=default,whatsapp
+      - --tries=3
+      - --sleep=1
+      - --max-time=3600
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - storage-logs:/var/www/html/storage/logs
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-shoshamart}
+      MYSQL_USER: ${DB_USERNAME:-shoshamart}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redis-data:/data
+
+volumes:
+  mysql-data:
+  redis-data:
+  storage-logs:

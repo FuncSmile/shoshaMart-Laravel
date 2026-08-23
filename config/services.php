@@ -25,6 +25,14 @@ return [
     'fonnte' => [
         'token' => env('FONNTE_TOKEN'),
         'group_id' => env('FONNTE_GROUP_ID'),
+
+        // Minimum gap between two outgoing WhatsApp messages. Fonnte rejects
+        // bursts, so the queue paces itself instead of sending back-to-back.
+        'throttle_seconds' => (int) env('FONNTE_THROTTLE_SECONDS', 3),
+
+        // Queue that WhatsApp notifications are dispatched onto. Kept separate
+        // from 'default' so a throttled backlog never blocks other jobs.
+        'queue' => env('FONNTE_QUEUE', 'whatsapp'),
     ],
 
     'cloudinary' => [
