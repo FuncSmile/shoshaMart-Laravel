@@ -1,17 +1,52 @@
 import { router } from '@inertiajs/react';
 import {
-    CheckCircle, Clock, XCircle, Package, User, MapPin, Hash,
-    Calendar, Phone, ReceiptText, Tags, ShoppingCart,
-    Edit, Save, Plus, Minus, Trash2, Search, Loader2, ChevronRight,
-    User2, Printer
+    AlertCircle, Check, CheckCircle, Clock, CreditCard, Edit, Loader2,
+    Minus, Package, Plus, Printer, Save, Search, Trash2, XCircle
 } from 'lucide-react';
 import { useState, useEffect, useMemo } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import {
+    Empty,
+    EmptyContent,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+} from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableFooter,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { show as ordersShow, approve as ordersApprove, cancel as ordersCancel, update as ordersUpdate, invoice as ordersInvoice, restore as ordersRestore, restoreCancelled as ordersRestoreCancelled } from '@/routes/orders/index';
 
 interface OrderItem {
@@ -72,6 +107,59 @@ interface AvailableProduct {
     base_price: number;
 }
 
+const FALLBACK_ORDER_TYPES = [
+    'awal bulan',
+    'akhir bulan',
+    'pertengahan bulan',
+    'Lembur',
+    'tambahan bulan ini',
+    'opening',
+    'teknisi',
+];
+
+function StatusBadge({ status }: { status: string }) {
+    switch (status?.toLowerCase()) {
+        case 'approved':
+            return (
+                <Badge className="border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle className="size-3" /> Disetujui
+                </Badge>
+            );
+        case 'pending':
+            return (
+                <Badge className="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                    <Clock className="size-3" /> Menunggu
+                </Badge>
+            );
+        case 'rejected':
+            return (
+                <Badge className="border-destructive/20 bg-destructive/10 text-destructive">
+                    <AlertCircle className="size-3" /> Ditolak
+                </Badge>
+            );
+        case 'cancelled':
+            return (
+                <Badge variant="secondary">
+                    <XCircle className="size-3" /> Dibatalkan
+                </Badge>
+            );
+        case 'paid':
+            return (
+                <Badge className="border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                    <CreditCard className="size-3" /> Sudah Bayar
+                </Badge>
+            );
+        case 'verified':
+            return (
+                <Badge className="border-indigo-500/20 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                    <Check className="size-3" /> Lunas
+                </Badge>
+            );
+        default:
+            return <Badge variant="outline">{status}</Badge>;
+    }
+}
+
 export function OrderDetailSheet({ open, onOpenChange, orderId, onReject, onApprove, availableTypes = [] }: {
     open: boolean,
     onOpenChange: (val: boolean) => void,
@@ -90,6 +178,12 @@ export function OrderDetailSheet({ open, onOpenChange, orderId, onReject, onAppr
     const [editedNamaPemesan, setEditedNamaPemesan] = useState('');
     const [editedJenisPesanan, setEditedJenisPesanan] = useState('');
     const [editedDate, setEditedDate] = useState('');
+    const [confirmAction, setConfirmAction] = useState<{
+        title: string;
+        description: string;
+        confirmLabel: string;
+        run: () => void;
+    } | null>(null);
 
     useEffect(() => {
         if (open && orderId) {
@@ -245,12 +339,18 @@ export function OrderDetailSheet({ open, onOpenChange, orderId, onReject, onAppr
     };
 
     const handleCancel = () => {
-        if (!order || !confirm('Batalkan pesanan ini? Tindakan ini tidak dapat dibatalkan.')) {
+        if (!order) {
             return;
         }
 
-        router.patch(ordersCancel.url(order.id), {}, {
-            onSuccess: () => onOpenChange(false),
+        setConfirmAction({
+            title: 'Batalkan pesanan ini?',
+            description: `Pesanan ${order.order_number} akan dibatalkan. Tindakan ini tidak dapat diurungkan.`,
+            confirmLabel: 'Batalkan pesanan',
+            run: () =>
+                router.patch(ordersCancel.url(order.id), {}, {
+                    onSuccess: () => onOpenChange(false),
+                }),
         });
     };
 
@@ -276,660 +376,697 @@ export function OrderDetailSheet({ open, onOpenChange, orderId, onReject, onAppr
     };
 
     const handleRestore = () => {
-        if (!order) return;
-        if (confirm('Pulihkan pesanan ini dari tempat sampah?')) {
-            router.post(ordersRestore.url(order.id), {}, {
-                onSuccess: () => onOpenChange(false)
-            });
+        if (!order) {
+            return;
         }
+
+        setConfirmAction({
+            title: 'Pulihkan pesanan?',
+            description: `Pesanan ${order.order_number} akan dikembalikan dari tempat sampah.`,
+            confirmLabel: 'Pulihkan',
+            run: () =>
+                router.post(ordersRestore.url(order.id), {}, {
+                    onSuccess: () => onOpenChange(false),
+                }),
+        });
     };
 
     const handleRestoreCancelled = () => {
-        if (!order) return;
-        if (confirm('Aktifkan kembali pesanan yang dibatalkan ini? Status akan kembali menjadi PENDING.')) {
-            router.post(ordersRestoreCancelled.url(order.id), {}, {
-                onSuccess: () => onOpenChange(false)
-            });
+        if (!order) {
+            return;
         }
+
+        setConfirmAction({
+            title: 'Aktifkan kembali pesanan?',
+            description: `Status pesanan ${order.order_number} akan kembali menjadi PENDING.`,
+            confirmLabel: 'Aktifkan',
+            run: () =>
+                router.post(ordersRestoreCancelled.url(order.id), {}, {
+                    onSuccess: () => onOpenChange(false),
+                }),
+        });
     };
-
-    const getStatusConfig = (status: string) => {
-        if (!status) {
-            return { color: 'muted', icon: Package, label: 'Tidak Diketahui' };
-        }
-
-        switch (status.toLowerCase()) {
-            case 'approved': return { color: 'emerald', icon: CheckCircle, label: 'Disetujui' };
-            case 'pending': return { color: 'amber', icon: Clock, label: 'Menunggu' };
-            case 'rejected': return { color: 'destructive', icon: XCircle, label: 'Ditolak' };
-            case 'cancelled': return { color: 'muted', icon: XCircle, label: 'Dibatalkan' };
-            default: return { color: 'muted', icon: Package, label: status };
-        }
-    };
-
-    const statusConfig = order ? getStatusConfig(order.status) : null;
 
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent side="right" className="w-full sm:max-w-2xl lg:max-w-4xl p-0 overflow-hidden border-l border-primary/10 h-full flex flex-col [&>button:last-of-type]:hidden">
-                <SheetHeader className="sr-only p-0">
-                    <SheetTitle>Detail Pesanan {orderId ? `#${orderId.slice(0, 8)}` : ''}</SheetTitle>
-                    <SheetDescription>Menampilkan rincian lengkap pesanan b2b anda.</SheetDescription>
-                </SheetHeader>
-
+            <SheetContent
+                side="right"
+                className="flex h-full w-full flex-col gap-0 p-0 sm:max-w-2xl lg:max-w-4xl"
+            >
                 {loading ? (
-                    <div className="p-0 flex-1 flex flex-col">
-                        <div className="h-[180px] bg-muted/20 animate-pulse flex flex-col justify-end p-8 md:p-12 space-y-4 border-b border-sidebar-border/50">
-                            <Skeleton className="h-4 w-32 bg-primary/20" />
-                            <Skeleton className="h-10 md:h-14 w-48 md:w-80 bg-primary/20" />
-                        </div>
-                        <div className="p-8 md:p-12 grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 flex-1">
-                            <Skeleton className="h-32 rounded-[2rem]" />
-                            <Skeleton className="h-32 rounded-[2rem]" />
-                            <Skeleton className="h-64 col-span-1 md:col-span-2 rounded-[2.5rem]" />
-                        </div>
-                    </div>
-                ) : order ? (
-                    <div className="flex flex-col h-full bg-background relative">
-                        {/* Premium Dynamic Header */}
-                        <div className={`relative overflow-hidden shrink-0 transition-all duration-700 ${isEditing ? 'bg-amber-500/5' : 'bg-primary/[0.02]'}`}>
-                            <div className={`absolute top-0 left-0 w-full h-[3px] bg-${statusConfig?.color === 'emerald' ? 'emerald-500' : statusConfig?.color === 'amber' ? 'amber-500' : 'destructive'} z-20`} />
-
-                            <div className="bg-gradient-to-br from-muted/60 via-background to-muted/20 p-8 md:p-12 relative">
-                                {/* Decorative elements */}
-                                <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/3" />
-
-                                <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 md:gap-8 relative z-10">
-                                    <div className="space-y-3 md:space-y-4 w-full md:w-auto">
-                                        <div className="flex flex-wrap items-center gap-3">
-                                            <div className="bg-primary shadow-[inset_0_2px_4px_rgba(255,255,255,0.2)] px-3 py-1 rounded-full text-primary-foreground flex items-center gap-1.5 font-black text-[9px] md:text-[10px] tracking-[0.2em] uppercase">
-                                                <Hash className="w-3 h-3" /> {order.order_number?.split('-').pop()}
-                                            </div>
-                                            <Badge variant="outline" className={`rounded-full px-3 py-0.5 text-[10px] md:text-xs font-black border-2 border-${statusConfig?.color}-500/30 bg-${statusConfig?.color}-500/5 text-${statusConfig?.color === 'emerald' ? 'emerald-500' : statusConfig?.color === 'amber' ? 'amber-600' : 'destructive'} uppercase tracking-wider`}>
-                                                {statusConfig?.icon && <statusConfig.icon className="w-3 h-3 mr-1.5" />}
-                                                {statusConfig?.label}
-                                            </Badge>
-                                        </div>
-                                        <h2 className="text-3xl md:text-6xl font-[1000] italic tracking-tighter text-foreground/90 uppercase leading-none">
-                                            {order.jenis_pesanan === 'opening' ? 'Laporan' : 'Invoice'} <span className="text-primary italic">#{order.order_number?.split('-').pop()}</span>
-                                        </h2>
-                                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] md:text-xs font-black text-muted-foreground uppercase tracking-[0.2em]">
-                                            <div className="flex items-center gap-2"><Calendar className="w-4 h-4 text-primary/60" /> {new Date(order.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-                                            <div className="hidden md:block w-1 h-1 rounded-full bg-primary/20" />
-                                            <div className="flex items-center gap-2"><ReceiptText className="w-4 h-4 text-primary/60" /> Transaksi B2B</div>
-                                        </div>
-                                    </div>
-
-                                    <div className="text-left md:text-right w-full md:w-auto pt-6 md:pt-0 border-t md:border-none border-primary/10">
-                                        <p className="text-[10px] md:text-xs font-black text-muted-foreground uppercase tracking-[0.3em] mb-1.5 md:mb-2 opacity-60">
-                                            {isEditing ? 'REVISI TAGIHAN' : 'TOTAL TAGIHAN'}
-                                        </p>
-                                        <p className={`text-4xl md:text-7xl font-[1000] tracking-tighter leading-tight transition-all duration-500 ${isEditing ? 'text-amber-500 animate-pulse scale-105 origin-right' : 'text-primary'}`}>
-                                            {formatCurrency(isEditing ? previewTotal : order.total_amount)}
-                                        </p>
-                                    </div>
-                                </div>
+                    <>
+                        <SheetHeader className="border-b p-6">
+                            <SheetTitle>Detail pesanan</SheetTitle>
+                            <SheetDescription>Memuat data pesanan…</SheetDescription>
+                        </SheetHeader>
+                        <div className="flex-1 space-y-4 overflow-y-auto p-6">
+                            <Skeleton className="h-24 w-full rounded-xl" />
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <Skeleton className="h-48 rounded-xl" />
+                                <Skeleton className="h-48 rounded-xl" />
                             </div>
+                            <Skeleton className="h-64 w-full rounded-xl" />
                         </div>
+                    </>
+                ) : order ? (
+                    <>
+                        <SheetHeader className="border-b p-6">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <SheetTitle className="font-mono text-base">
+                                    {order.order_number}
+                                </SheetTitle>
+                                <StatusBadge status={order.status} />
+                                {isEditing && (
+                                    <Badge variant="outline">Mode revisi</Badge>
+                                )}
+                            </div>
+                            <SheetDescription>
+                                {order.jenis_pesanan === 'opening'
+                                    ? 'Laporan pembukaan'
+                                    : 'Rincian pesanan'}{' '}
+                                ·{' '}
+                                {new Date(order.created_at).toLocaleDateString(
+                                    'id-ID',
+                                    {
+                                        day: 'numeric',
+                                        month: 'long',
+                                        year: 'numeric',
+                                    },
+                                )}
+                            </SheetDescription>
+                        </SheetHeader>
 
-                        <div className="flex-1 overflow-hidden flex flex-col min-h-0">
-                            <div className="flex-1 overflow-y-auto custom-scrollbar p-6 md:p-12 space-y-8 md:space-y-16 min-h-0">
-                                {/* Infographic Dashboard Style */}
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-12">
-                                    {/* Buyer Info Card */}
-                                    <div className="space-y-4 md:space-y-5 animate-in slide-in-from-left duration-500">
-                                        <h4 className="text-[11px] uppercase font-[1000] tracking-[0.3em] text-primary/40 flex items-center gap-3">
-                                            Profil Pembeli <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent" />
-                                        </h4>
-                                        <div className="p-6 md:p-8 rounded-[2rem] md:rounded-[2.5rem] bg-muted/10 border-2 border-primary/5 hover:border-primary/10 transition-all duration-300 space-y-5 md:space-y-6 shadow-sm">
-                                            <div className="flex items-center gap-4 md:gap-6">
-                                                <div className="h-12 md:h-16 w-12 md:w-16 rounded-[1.2rem] md:rounded-[1.5rem] bg-background shadow-xl flex items-center justify-center text-primary group transition-all"><User className="w-6 md:w-8 h-6 md:h-8 group-hover:scale-110 transition-transform" /></div>
-                                                <div>
-                                                    <p className="text-[10px] md:text-xs font-black text-muted-foreground uppercase tracking-widest leading-none mb-1.5 opacity-60">Username Pembeli</p>
-                                                    <p className="font-[1000] text-lg md:text-2xl tracking-tighter italic uppercase text-foreground leading-none">{order.buyer.username}</p>
-                                                </div>
+                        <div className="flex-1 space-y-4 overflow-y-auto p-6">
+                            <Card>
+                                <CardHeader>
+                                    <CardDescription>
+                                        {isEditing
+                                            ? 'Revisi tagihan'
+                                            : 'Total tagihan'}
+                                    </CardDescription>
+                                    <CardTitle
+                                        className={`text-3xl tabular-nums ${isEditing ? 'text-amber-600 dark:text-amber-400' : ''}`}
+                                    >
+                                        {formatCurrency(
+                                            isEditing
+                                                ? previewTotal
+                                                : order.total_amount,
+                                        )}
+                                    </CardTitle>
+                                </CardHeader>
+                            </Card>
+
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-base">
+                                            Profil pembeli
+                                        </CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="space-y-4 text-sm">
+                                        <div className="grid gap-1">
+                                            <span className="text-xs text-muted-foreground">
+                                                Username
+                                            </span>
+                                            <span className="font-medium">
+                                                {order.buyer.username}
+                                            </span>
+                                        </div>
+
+                                        <Separator />
+
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div className="grid gap-1">
+                                                <span className="text-xs text-muted-foreground">
+                                                    Cabang
+                                                </span>
+                                                <span className="font-medium">
+                                                    {order.buyer.branch_name ||
+                                                        '—'}
+                                                </span>
                                             </div>
-                                            <div className="grid grid-cols-2 gap-4 md:gap-6 pt-5 border-t-2 border-primary/5">
-                                                <div>
-                                                    <p className="text-[10px] md:text-xs font-bold text-muted-foreground uppercase mb-1 flex items-center gap-1.5"><MapPin className="w-3 h-3 text-primary" /> Cabang</p>
-                                                    <p className="font-bold text-xs md:text-sm tracking-tight line-clamp-1">{order.buyer.branch_name || '-'}</p>
-                                                </div>
-                                                <div>
-                                                    <p className="text-[10px] md:text-xs font-bold text-muted-foreground uppercase mb-1 flex items-center gap-1.5"><Phone className="w-3 h-3 text-primary" /> WA</p>
-                                                    {order.buyer.phone ? (
-                                                        <a 
-                                                            href={`https://wa.me/${order.buyer.phone.replace(/\D/g, '').replace(/^0/, '62')}`} 
-                                                            target="_blank" 
-                                                            rel="noopener noreferrer"
-                                                            className="font-bold text-xs md:text-sm tracking-tight line-clamp-1 text-primary hover:underline flex items-center gap-1"
-                                                            title="Chat via WhatsApp"
-                                                        >
-                                                            {order.buyer.phone}
-                                                        </a>
-                                                    ) : (
-                                                        <p className="font-bold text-xs md:text-sm tracking-tight line-clamp-1">-</p>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <div className="pt-5 border-t-2 border-primary/5">
-                                                <p className="text-[10px] md:text-xs font-black text-primary uppercase mb-1.5 tracking-widest flex items-center gap-2">
-                                                    <Hash className="w-3 h-3" /> Nama Pemesan
-                                                </p>
-                                                {isEditing ? (
-                                                    <Input
-                                                        value={editedNamaPemesan}
-                                                        onChange={e => setEditedNamaPemesan(e.target.value)}
-                                                        className="font-bold border-primary/20 focus:border-primary/50"
-                                                    />
+                                            <div className="grid gap-1">
+                                                <span className="text-xs text-muted-foreground">
+                                                    WhatsApp
+                                                </span>
+                                                {order.buyer.phone ? (
+                                                    <a
+                                                        href={`https://wa.me/${order.buyer.phone.replace(/\D/g, '').replace(/^0/, '62')}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="font-medium text-primary underline-offset-4 hover:underline"
+                                                    >
+                                                        {order.buyer.phone}
+                                                    </a>
                                                 ) : (
-                                                    <p className="font-[1000] text-base md:text-xl tracking-tighter italic text-foreground uppercase leading-none">{order.nama_pemesan}</p>
+                                                    <span className="font-medium">
+                                                        —
+                                                    </span>
                                                 )}
                                             </div>
                                         </div>
-                                    </div>
 
-                                    {/* Distribution / Status Detail Card */}
-                                    <div className="space-y-4 md:space-y-5 animate-in slide-in-from-right duration-500">
-                                        <h4 className="text-[11px] uppercase font-[1000] tracking-[0.3em] text-primary/40 flex items-center gap-3">
-                                            Distribusi <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent" />
-                                        </h4>
-                                        <div className="p-6 md:p-8 rounded-[2rem] md:rounded-[2.5rem] bg-muted/10 border-2 border-primary/5 hover:border-primary/10 transition-all duration-300 space-y-5 md:space-y-6 shadow-sm">
-                                            <div className="flex items-center gap-4 md:gap-6">
-                                                <div className="h-12 md:h-16 w-12 md:w-16 rounded-[1.2rem] md:rounded-[1.5rem] bg-background shadow-xl flex items-center justify-center text-primary group transition-all"><Tags className="w-6 md:w-8 h-6 md:h-8 group-hover:scale-110 transition-transform" /></div>
-                                                <div>
-                                                    <p className="text-[10px] md:text-xs font-black text-muted-foreground uppercase tracking-widest leading-none mb-1.5 opacity-60">Lapisan Harga</p>
-                                                    <p className="font-[1000] text-lg md:text-2xl tracking-tighter italic text-primary uppercase leading-none">TIER {order.tier.name}</p>
-                                                </div>
-                                            </div>
+                                        <Separator />
 
-                                            <div className="pt-5 border-t-2 border-primary/5">
-                                                <p className="text-[10px] md:text-xs font-black text-amber-600 uppercase mb-2 tracking-widest flex items-center gap-2">
-                                                    <Clock className="w-3 h-3" /> {isEditing ? 'Revisi Jenis & Tanggal' : 'Jenis & Tanggal'}
-                                                </p>
-                                                <div className="space-y-3">
-                                                    {isEditing ? (
-                                                        <>
-                                                            <Select value={editedJenisPesanan} onValueChange={setEditedJenisPesanan}>
-                                                                <SelectTrigger className="h-10 rounded-xl border-2 border-amber-500/20 font-bold">
-                                                                    <SelectValue />
-                                                                </SelectTrigger>
-                                                                <SelectContent>
-                                                                    {availableTypes.length > 0
-                                                                        ? availableTypes.map((type) => (
-                                                                            <SelectItem key={type} value={type} className="font-bold text-[10px] uppercase tracking-widest">{type.toUpperCase()}</SelectItem>
-                                                                        ))
-                                                                        : [
-                                                                            <SelectItem key="awal bulan" value="awal bulan" className="font-bold text-[10px] uppercase tracking-widest">AWAL BULAN</SelectItem>,
-                                                                            <SelectItem key="akhir bulan" value="akhir bulan" className="font-bold text-[10px] uppercase tracking-widest">AKHIR BULAN</SelectItem>,
-                                                                            <SelectItem key="pertengahan bulan" value="pertengahan bulan" className="font-bold text-[10px] uppercase tracking-widest">PERTENGAHAN BULAN</SelectItem>,
-                                                                            <SelectItem key="Lembur" value="Lembur" className="font-bold text-[10px] uppercase tracking-widest">LEMBUR</SelectItem>,
-                                                                            <SelectItem key="tambahan bulan ini" value="tambahan bulan ini" className="font-bold text-[10px] uppercase tracking-widest">TAMBAHAN BULAN INI</SelectItem>,
-                                                                            <SelectItem key="opening" value="opening" className="font-bold text-[10px] uppercase tracking-widest">OPENING</SelectItem>,
-                                                                            <SelectItem key="teknisi" value="teknisi" className="font-bold text-[10px] uppercase tracking-widest">TEKNISI</SelectItem>,
-                                                                        ]
-                                                                    }
-                                                                </SelectContent>
-                                                            </Select>
-                                                            <Input
-                                                                type="date"
-                                                                value={editedDate}
-                                                                onChange={e => setEditedDate(e.target.value)}
-                                                                className="h-10 rounded-xl border-2 border-primary/20 font-bold"
-                                                            />
-                                                        </>
-                                                    ) : (
-                                                        <div className="flex flex-wrap gap-2">
-                                                            <div className="px-5 py-1.5 rounded-full bg-amber-500/10 border-2 border-amber-500/20 w-fit">
-                                                                <p className="font-black text-[10px] md:text-xs tracking-[0.2em] italic text-amber-700 uppercase leading-none">{order.jenis_pesanan}</p>
-                                                            </div>
-                                                            <div className="px-5 py-1.5 rounded-full bg-primary/10 border-2 border-primary/20 w-fit">
-                                                                <p className="font-black text-[10px] md:text-xs tracking-[0.2em] italic text-primary uppercase leading-none">
-                                                                    {new Date(order.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                                                </p>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            <div className="pt-5 border-t-2 border-primary/5">
-                                                {order.rejection_reason && !isEditing ? (
-                                                    <div className="p-4 md:p-5 rounded-[1.5rem] bg-destructive/5 border-2 border-destructive/10 text-destructive relative group overflow-hidden">
-                                                        <div className="absolute top-0 right-0 w-24 h-24 bg-destructive shadow-[0_0_40px_rgba(0,0,0,0.1)] rounded-full -translate-y-1/2 translate-x-1/2 opacity-5" />
-                                                        <p className="text-[10px] md:text-xs font-black uppercase tracking-widest leading-none mb-2 md:mb-3 flex items-center gap-2">
-                                                            <XCircle className="w-4 h-4" /> Catatan Penolakan
-                                                        </p>
-                                                        <p className="text-xs md:text-sm font-bold italic text-destructive/80 leading-relaxed pr-8">{order.rejection_reason}</p>
-                                                    </div>
-                                                ) : (
-                                                    <div className="flex items-center gap-3 text-muted-foreground opacity-60">
-                                                        <CheckCircle className="w-4 h-4" />
-                                                        <p className="font-bold text-[11px] md:text-xs italic">Menunggu validasi administratif operasional.</p>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Refined Product Grid / Table */}
-                                <div className="space-y-6 md:space-y-8 pb-10">
-                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                                        <h4 className="text-[11px] uppercase font-[1000] tracking-[0.3em] text-primary/40 flex items-center gap-3 w-full sm:w-auto">
-                                            Item Pesanan <div className="h-px flex-1 sm:w-24 bg-gradient-to-r from-primary/20 to-transparent" />
-                                        </h4>
-
-                                        {isEditing && (
-                                            <div className="relative w-full sm:max-w-md group animate-in zoom-in-95 duration-300">
-                                                <div className="absolute inset-y-0 left-5 flex items-center pointer-events-none">
-                                                    <Search className="w-4 h-4 text-primary group-focus-within:animate-pulse" />
-                                                </div>
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="detail-nama-pemesan">
+                                                Nama pemesan
+                                            </Label>
+                                            {isEditing ? (
                                                 <Input
-                                                    placeholder="Cari & tambah produk..."
-                                                    className="h-12 md:h-14 pl-14 pr-6 rounded-full border-2 border-primary/20 focus-visible:ring-primary/20 focus-visible:border-primary/40 bg-primary/5 font-black italic text-xs md:text-sm tracking-tight placeholder:text-primary/30"
-                                                    value={searchQuery}
-                                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                                    id="detail-nama-pemesan"
+                                                    value={editedNamaPemesan}
+                                                    onChange={(e) =>
+                                                        setEditedNamaPemesan(
+                                                            e.target.value,
+                                                        )
+                                                    }
                                                 />
+                                            ) : (
+                                                <span className="font-medium">
+                                                    {order.nama_pemesan || '—'}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </CardContent>
+                                </Card>
 
-                                                {filteredProducts.length > 0 && (
-                                                    <div className="absolute top-full left-0 right-0 mt-3 bg-background/95 backdrop-blur-xl border-2 border-primary/20 rounded-[2.5rem] shadow-[0_20px_50px_-12px_rgba(0,0,0,0.3)] z-[100] overflow-hidden divide-y divide-primary/5 ring-4 ring-primary/5">
-                                                        {filteredProducts.map(p => (
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle className="text-base">
+                                            Distribusi
+                                        </CardTitle>
+                                    </CardHeader>
+                                    <CardContent className="space-y-4 text-sm">
+                                        <div className="grid gap-1">
+                                            <span className="text-xs text-muted-foreground">
+                                                Tier harga
+                                            </span>
+                                            <div>
+                                                <Badge variant="secondary">
+                                                    {order.tier.name}
+                                                </Badge>
+                                            </div>
+                                        </div>
+
+                                        <Separator />
+
+                                        <div className="grid gap-2">
+                                            <Label htmlFor="detail-jenis">
+                                                Jenis pesanan
+                                            </Label>
+                                            {isEditing ? (
+                                                <>
+                                                    <Select
+                                                        value={
+                                                            editedJenisPesanan
+                                                        }
+                                                        onValueChange={
+                                                            setEditedJenisPesanan
+                                                        }
+                                                    >
+                                                        <SelectTrigger
+                                                            id="detail-jenis"
+                                                            className="w-full"
+                                                        >
+                                                            <SelectValue placeholder="Pilih jenis" />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            {(availableTypes.length >
+                                                            0
+                                                                ? availableTypes
+                                                                : FALLBACK_ORDER_TYPES
+                                                            ).map((type) => (
+                                                                <SelectItem
+                                                                    key={type}
+                                                                    value={type}
+                                                                    className="capitalize"
+                                                                >
+                                                                    {type}
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <Label
+                                                        htmlFor="detail-tanggal"
+                                                        className="mt-2"
+                                                    >
+                                                        Tanggal pesanan
+                                                    </Label>
+                                                    <Input
+                                                        id="detail-tanggal"
+                                                        type="date"
+                                                        value={editedDate}
+                                                        onChange={(e) =>
+                                                            setEditedDate(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                    />
+                                                </>
+                                            ) : (
+                                                <div className="flex flex-wrap gap-2">
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="capitalize"
+                                                    >
+                                                        {order.jenis_pesanan}
+                                                    </Badge>
+                                                    <Badge variant="outline">
+                                                        {new Date(
+                                                            order.created_at,
+                                                        ).toLocaleDateString(
+                                                            'id-ID',
+                                                            {
+                                                                day: 'numeric',
+                                                                month: 'short',
+                                                                year: 'numeric',
+                                                            },
+                                                        )}
+                                                    </Badge>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {order.rejection_reason &&
+                                            !isEditing && (
+                                                <>
+                                                    <Separator />
+                                                    <Alert variant="destructive">
+                                                        <XCircle />
+                                                        <AlertTitle>
+                                                            Catatan penolakan
+                                                        </AlertTitle>
+                                                        <AlertDescription>
+                                                            {
+                                                                order.rejection_reason
+                                                            }
+                                                        </AlertDescription>
+                                                    </Alert>
+                                                </>
+                                            )}
+                                    </CardContent>
+                                </Card>
+                            </div>
+
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="text-base">
+                                        Item pesanan
+                                    </CardTitle>
+                                    {isEditing && (
+                                        <div className="relative pt-2">
+                                            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 text-muted-foreground" />
+                                            <Input
+                                                placeholder="Cari produk untuk ditambahkan…"
+                                                className="pl-9"
+                                                value={searchQuery}
+                                                onChange={(e) =>
+                                                    setSearchQuery(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                            {filteredProducts.length > 0 && (
+                                                <div className="absolute top-full right-0 left-0 z-50 mt-1 overflow-hidden rounded-md border bg-popover shadow-md">
+                                                    {filteredProducts.map(
+                                                        (p) => (
                                                             <button
                                                                 key={p.id}
                                                                 type="button"
-                                                                className="w-full text-left p-5 md:p-6 hover:bg-primary/10 flex items-center justify-between group/item transition-all cursor-pointer"
-                                                                onMouseDown={(e) => {
+                                                                className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-accent"
+                                                                onMouseDown={(
+                                                                    e,
+                                                                ) => {
                                                                     e.preventDefault();
                                                                     e.stopPropagation();
-                                                                    handleAddItem(p);
+                                                                    handleAddItem(
+                                                                        p,
+                                                                    );
                                                                 }}
                                                             >
-                                                                <div className="flex items-center gap-4">
-                                                                    <div className="h-12 w-12 rounded-2xl bg-primary shadow-lg flex items-center justify-center text-primary-foreground font-[1000] italic text-xs">
-                                                                        SH
-                                                                    </div>
-                                                                    <div>
-                                                                        <p className="font-[1000] text-sm md:text-base text-foreground tracking-tighter line-clamp-1">{p.name}</p>
-                                                                        <p className="text-[10px] font-black uppercase tracking-widest text-primary/60">SKU: {p.sku}</p>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="bg-primary/20 p-2 rounded-full group-hover/item:bg-primary group-hover/item:text-primary-foreground transition-all">
-                                                                    <Plus className="w-5 h-5" />
-                                                                </div>
+                                                                <span>
+                                                                    <span className="font-medium">
+                                                                        {p.name}
+                                                                    </span>
+                                                                    <span className="block text-xs text-muted-foreground">
+                                                                        SKU:{' '}
+                                                                        {p.sku}
+                                                                    </span>
+                                                                </span>
+                                                                <Plus className="size-4 shrink-0 text-muted-foreground" />
                                                             </button>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* Mobile Item List - Now with Edit Mode! */}
-                                    <div className="block lg:hidden space-y-4">
-                                        {(isEditing ? editedItems : order.items)?.map((item) => (
-                                            <div key={item.id} className="relative p-6 rounded-[2rem] bg-muted/5 border-2 border-primary/5 space-y-5 animate-in fade-in slide-in-from-bottom-4">
-                                                {isEditing && (
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="absolute top-4 right-4 h-10 w-10 rounded-2xl text-destructive/40 hover:text-destructive hover:bg-destructive/10 transition-all border border-transparent hover:border-destructive/20"
-                                                        onClick={(e) => {
-                                                            e.preventDefault();
-                                                            e.stopPropagation();
-                                                            handleRemoveItem(item.product_id);
-                                                        }}
-                                                    >
-                                                        <Trash2 className="w-5 h-5" />
-                                                    </Button>
-                                                )}
-
-                                                <div className="flex items-center gap-5 pr-10">
-                                                    <div className="h-14 w-14 rounded-3xl bg-primary flex items-center justify-center text-primary-foreground shadow-2xl flex-shrink-0">
-                                                        <Package className="w-7 h-7" />
-                                                    </div>
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="font-[1000] text-base md:text-lg tracking-tighter text-foreground line-clamp-2 uppercase italic leading-none mb-2">{item.product.name}</p>
-                                                        <Badge variant="secondary" className="text-[10px] uppercase font-black tracking-widest bg-primary/10 text-primary">SKU: {item.product.sku}</Badge>
-                                                    </div>
+                                                        ),
+                                                    )}
                                                 </div>
-
-                                                <div className="flex flex-wrap items-center justify-between gap-4 pt-5 border-t-2 border-primary/5">
-                                                    <div className="space-y-1.5 flex-1 min-w-[120px]">
-                                                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground opacity-50">Kuantitas & Harga</p>
-                                                        {isEditing ? (
-                                                            <div className="flex items-center gap-3">
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="icon"
-                                                                    className="h-10 w-10 rounded-full border-2 border-primary/20 text-primary"
-                                                                    onClick={() => handleQuantityChange(item.product_id, item.quantity - 1)}
-                                                                >
-                                                                    <Minus className="w-4 h-4" />
-                                                                </Button>
-                                                                <Input
-                                                                    type="number"
-                                                                    className="w-16 h-10 rounded-xl text-center font-black text-base border-2 border-primary/20"
-                                                                    value={item.quantity}
-                                                                    onChange={(e) => handleQuantityChange(item.product_id, parseInt(e.target.value) || 1)}
-                                                                />
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="icon"
-                                                                    className="h-10 w-10 rounded-full border-2 border-primary/20 text-primary"
-                                                                    onClick={() => handleQuantityChange(item.product_id, item.quantity + 1)}
-                                                                >
-                                                                    <Plus className="w-4 h-4" />
-                                                                </Button>
-                                                            </div>
-                                                        ) : (
-                                                            <p className="font-black text-sm tracking-tight"><span className="text-primary text-xl font-[1000] italic mr-2">{item.quantity}</span> @ {formatCurrency(item.price)}</p>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-right">
-                                                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-primary/40 leading-none mb-1">Subtotal</p>
-                                                        <p className="font-[1000] text-xl md:text-2xl text-primary tracking-tighter italic leading-none">{formatCurrency(item.price * item.quantity)}</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        ))}
-
-                                        {(isEditing ? editedItems : order.items)?.length === 0 && (
-                                            <div className="p-20 text-center space-y-4">
-                                                <div className="h-24 w-24 rounded-full bg-muted/30 flex items-center justify-center mx-auto text-muted-foreground/30"><ShoppingCart className="w-10 h-10" /></div>
-                                                <p className="italic font-bold text-muted-foreground opacity-40 uppercase tracking-widest text-xs">Keranjang Belanja Kosong</p>
-                                            </div>
-                                        )}
-
-                                        <div className={`p-8 rounded-[2rem] ${isEditing ? 'bg-amber-500/10 border-2 border-amber-500/30' : 'bg-primary/5'} text-center space-y-2`}>
-                                            <p className="text-[10px] font-black uppercase tracking-[0.3em] text-muted-foreground opacity-60">
-                                                {isEditing ? 'REVISI TOTAL AKHIR' : 'TOTAL PEMBAYARAN'}
-                                            </p>
-                                            <p className="text-4xl font-[1000] tracking-tighter italic text-primary leading-none">
-                                                {formatCurrency(isEditing ? previewTotal : order.total_amount)}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {/* Desktop Table View */}
-                                    <div className="hidden lg:block overflow-x-auto custom-scrollbar-x rounded-[2.5rem] border-2 border-primary/10 bg-muted/[0.03] p-1.5 shadow-sm">
-                                        <div className="bg-background rounded-[2.2rem] min-w-[850px]">
-                                            <table className="w-full table-auto text-sm">
-                                                <thead>
-                                                    <tr className="bg-muted/30 text-[10px] font-black uppercase tracking-[0.3em] text-primary/60 border-b border-primary/5">
-                                                        <th className="px-6 py-7 text-left">Produk</th>
-                                                        <th className="px-4 py-7 text-center">Kuantitas</th>
-                                                        <th className="px-4 py-7 text-right">Satuan</th>
-                                                        <th className="px-6 py-7 text-right">Grand Total</th>
-                                                        {isEditing && <th className="px-4 py-7 text-center">Opsi</th>}
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-primary/[0.03]">
-                                                    {(isEditing ? editedItems : order.items)?.map((item) => (
-                                                        <tr key={item.id} className="group hover:bg-primary/[0.02] transition-colors">
-                                                            <td className="px-6 py-7">
-                                                                <div className="flex items-center gap-4">
-                                                                    <div className="h-14 w-14 rounded-2xl bg-muted/60 flex items-center justify-center group-hover:bg-primary group-hover:text-primary-foreground transition-all flex-shrink-0 shadow-lg group-hover:scale-105">
-                                                                        <Package className="w-7 h-7" />
-                                                                    </div>
-                                                                    <div className="min-w-0">
-                                                                        <p className="font-[1000] text-lg text-foreground tracking-tighter leading-none mb-1.5 group-hover:text-primary transition-colors uppercase italic">{item.product.name}</p>
-                                                                        <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest border-primary/20 text-primary/60 group-hover:border-primary/40">SKU: {item.product.sku}</Badge>
-                                                                    </div>
-                                                                </div>
-                                                            </td>
-                                                            <td className="px-8 py-7">
-                                                                {isEditing ? (
-                                                                    <div className="flex items-center justify-center gap-3">
-                                                                        <Button
-                                                                            variant="ghost"
-                                                                            size="icon"
-                                                                            className="h-8 w-8 rounded-full border border-primary/20 text-primary"
-                                                                            onClick={() => handleQuantityChange(item.product_id, item.quantity - 1)}
-                                                                        >
-                                                                            <Minus className="w-3 h-3" />
-                                                                        </Button>
-                                                                        <Input
-                                                                            type="number"
-                                                                            className="w-16 h-10 rounded-xl text-center font-black text-base border-2 border-primary/20"
-                                                                            value={item.quantity}
-                                                                            onChange={(e) => handleQuantityChange(item.product_id, parseInt(e.target.value) || 1)}
-                                                                        />
-                                                                        <Button
-                                                                            variant="ghost"
-                                                                            size="icon"
-                                                                            className="h-8 w-8 rounded-full border border-primary/20 text-primary"
-                                                                            onClick={() => handleQuantityChange(item.product_id, item.quantity + 1)}
-                                                                        >
-                                                                            <Plus className="w-3 h-3" />
-                                                                        </Button>
-                                                                    </div>
-                                                                ) : (
-                                                                    <p className="text-center font-black text-xl text-foreground/80 tracking-tighter">
-                                                                        <span className="text-primary font-[1000] italic mr-1">×</span> {item.quantity}
-                                                                    </p>
-                                                                )}
-                                                            </td>
-                                                            <td className="px-4 py-7 text-right font-black text-muted-foreground italic uppercase text-xs tracking-tighter opacity-60">
-                                                                {formatCurrency(item.price)}
-                                                            </td>
-                                                            <td className="px-6 py-7 text-right font-[1000] text-xl text-foreground tracking-tighter italic group-hover:scale-105 transition-transform origin-right">
-                                                                {formatCurrency(item.price * item.quantity)}
-                                                            </td>
-                                                            {isEditing && (
-                                                                <td className="px-4 py-7 text-center">
-                                                                    <Button
-                                                                        type="button"
-                                                                        variant="ghost"
-                                                                        size="icon"
-                                                                        className="h-12 w-12 rounded-2xl text-destructive/40 hover:text-destructive hover:bg-destructive/10 transition-all border border-transparent hover:border-destructive/20"
-                                                                        onClick={(e) => {
-                                                                            e.preventDefault();
-                                                                            e.stopPropagation();
-                                                                            handleRemoveItem(item.product_id);
-                                                                        }}
-                                                                    >
-                                                                        <Trash2 className="w-5 h-5" />
-                                                                    </Button>
-                                                                </td>
-                                                            )}
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                                <tfoot className="bg-primary/[0.03] border-t-2 border-primary/5">
-                                                    <tr>
-                                                        <td colSpan={3} className="px-6 py-8 text-right font-[1000] uppercase tracking-[0.4em] text-[10px] text-primary/40">Total Tagihan Final</td>
-                                                        <td className={`px-6 py-8 text-right font-[1000] text-3xl md:text-4xl tracking-tighter italic whitespace-nowrap ${isEditing ? 'text-amber-500' : 'text-primary'}`}>
-                                                            {formatCurrency(isEditing ? previewTotal : order.total_amount)}
-                                                        </td>
-                                                        {isEditing && <td></td>}
-                                                    </tr>
-                                                </tfoot>
-                                            </table>
-                                        </div>
-                                    </div>
-
-                                    {/* Order History Timeline Section */}
-                                    {order.history_logs && order.history_logs.length > 0 && !isEditing && (
-                                        <div className="space-y-6 md:space-y-8 animate-in slide-in-from-bottom-8 duration-700 delay-200 mt-12 pt-12 border-t-2 border-primary/5">
-                                            <h4 className="text-[11px] uppercase font-[1000] tracking-[0.3em] text-primary/40 flex items-center gap-3">
-                                                Riwayat Pesanan <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent" />
-                                            </h4>
-
-                                            <div className="relative pl-8 space-y-8 before:absolute before:left-3 before:top-2 before:bottom-2 before:w-0.5 before:bg-gradient-to-bottom before:from-primary/20 before:via-primary/5 before:to-transparent">
-                                                {order.history_logs.map((log, idx) => {
-                                                    const lowerMsg = log.message.toLowerCase();
-                                                    let colorClass = 'bg-primary/10 text-primary border-primary/5';
-                                                    let dotClass = 'bg-primary';
-
-                                                    if (lowerMsg.includes('menyetujui')) {
-                                                        colorClass = 'bg-emerald-500/10 text-emerald-700 border-emerald-500/10';
-                                                        dotClass = 'bg-emerald-500';
-                                                    } else if (lowerMsg.includes('menolak')) {
-                                                        colorClass = 'bg-destructive/10 text-destructive border-destructive/10';
-                                                        dotClass = 'bg-destructive';
-                                                    } else if (lowerMsg.includes('membatalkan')) {
-                                                        colorClass = 'bg-rose-500/10 text-rose-700 border-rose-500/10';
-                                                        dotClass = 'bg-rose-500';
-                                                    } else if (lowerMsg.includes('merevisi')) {
-                                                        colorClass = 'bg-amber-500/10 text-amber-700 border-amber-500/10';
-                                                        dotClass = 'bg-amber-500';
-                                                    }
-
-                                                    return (
-                                                        <div key={log.id} className="relative group animate-in fade-in slide-in-from-left duration-500" style={{ animationDelay: `${idx * 100}ms` }}>
-                                                            {/* Timeline Node */}
-                                                            <div className={`absolute -left-8 top-1 h-6 w-6 rounded-full bg-background border-4 border-muted shadow-sm z-10 group-hover:border-primary/40 transition-colors flex items-center justify-center`}>
-                                                                <div className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-                                                            </div>
-
-                                                            <div className={`${colorClass} p-5 md:p-6 rounded-[2rem] border-2 transition-all duration-300`}>
-                                                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                                                    <div className="flex items-start gap-4">
-                                                                        <div className={`h-10 w-10 rounded-xl bg-background/60 shadow-sm flex items-center justify-center shrink-0`}>
-                                                                            <User2 className="w-5 h-5" />
-                                                                        </div>
-                                                                        <div className="space-y-1">
-                                                                            <p className="font-bold text-sm leading-tight tracking-tight">
-                                                                                {log.message}
-                                                                            </p>
-                                                                            <div className="flex items-center gap-2">
-                                                                                <div className={`h-1 w-1 rounded-full opacity-40 ${dotClass}`} />
-                                                                                <p className="text-[10px] font-black uppercase tracking-widest opacity-40">Oleh: {log.user.username}</p>
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-background/60 shadow-sm border border-black/5 self-end md:self-center">
-                                                                        <Clock className="w-3 h-3 opacity-40" />
-                                                                        <p className="text-[10px] font-black tracking-tight text-muted-foreground opacity-60">
-                                                                            {log.created_at}
-                                                                        </p>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })}
-
-                                            </div>
+                                            )}
                                         </div>
                                     )}
-                                </div>
-                            </div>
+                                </CardHeader>
+                                <CardContent className="px-0">
+                                    <div className="overflow-x-auto">
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead className="pl-6">
+                                                        Produk
+                                                    </TableHead>
+                                                    <TableHead className="text-center">
+                                                        Qty
+                                                    </TableHead>
+                                                    <TableHead className="text-right">
+                                                        Satuan
+                                                    </TableHead>
+                                                    <TableHead className="text-right">
+                                                        Subtotal
+                                                    </TableHead>
+                                                    {isEditing && (
+                                                        <TableHead className="pr-6 text-right">
+                                                            Hapus
+                                                        </TableHead>
+                                                    )}
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {(isEditing
+                                                    ? editedItems
+                                                    : order.items
+                                                )?.map((item) => (
+                                                    <TableRow key={item.id}>
+                                                        <TableCell className="pl-6">
+                                                            <div className="font-medium">
+                                                                {
+                                                                    item.product
+                                                                        .name
+                                                                }
+                                                            </div>
+                                                            <div className="font-mono text-xs text-muted-foreground">
+                                                                {
+                                                                    item.product
+                                                                        .sku
+                                                                }
+                                                            </div>
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            {isEditing ? (
+                                                                <div className="flex items-center justify-center gap-1">
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="icon"
+                                                                        className="size-8"
+                                                                        aria-label="Kurangi"
+                                                                        onClick={() =>
+                                                                            handleQuantityChange(
+                                                                                item.product_id,
+                                                                                item.quantity -
+                                                                                    1,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Minus />
+                                                                    </Button>
+                                                                    <Input
+                                                                        type="number"
+                                                                        className="w-16 text-center"
+                                                                        aria-label={`Jumlah ${item.product.name}`}
+                                                                        value={
+                                                                            item.quantity
+                                                                        }
+                                                                        onChange={(
+                                                                            e,
+                                                                        ) =>
+                                                                            handleQuantityChange(
+                                                                                item.product_id,
+                                                                                parseInt(
+                                                                                    e
+                                                                                        .target
+                                                                                        .value,
+                                                                                ) ||
+                                                                                    1,
+                                                                            )
+                                                                        }
+                                                                    />
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="icon"
+                                                                        className="size-8"
+                                                                        aria-label="Tambah"
+                                                                        onClick={() =>
+                                                                            handleQuantityChange(
+                                                                                item.product_id,
+                                                                                item.quantity +
+                                                                                    1,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Plus />
+                                                                    </Button>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="text-center tabular-nums">
+                                                                    {
+                                                                        item.quantity
+                                                                    }
+                                                                </div>
+                                                            )}
+                                                        </TableCell>
+                                                        <TableCell className="text-right tabular-nums text-muted-foreground">
+                                                            {formatCurrency(
+                                                                item.price,
+                                                            )}
+                                                        </TableCell>
+                                                        <TableCell className="text-right font-medium tabular-nums">
+                                                            {formatCurrency(
+                                                                item.price *
+                                                                    item.quantity,
+                                                            )}
+                                                        </TableCell>
+                                                        {isEditing && (
+                                                            <TableCell className="pr-6 text-right">
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    aria-label={`Hapus ${item.product.name}`}
+                                                                    onClick={(
+                                                                        e,
+                                                                    ) => {
+                                                                        e.preventDefault();
+                                                                        e.stopPropagation();
+                                                                        handleRemoveItem(
+                                                                            item.product_id,
+                                                                        );
+                                                                    }}
+                                                                >
+                                                                    <Trash2 className="text-destructive" />
+                                                                </Button>
+                                                            </TableCell>
+                                                        )}
+                                                    </TableRow>
+                                                ))}
+                                            </TableBody>
+                                            <TableFooter>
+                                                <TableRow>
+                                                    <TableCell
+                                                        colSpan={3}
+                                                        className="pl-6"
+                                                    >
+                                                        Total
+                                                    </TableCell>
+                                                    <TableCell
+                                                        className={`text-right text-base font-semibold tabular-nums ${isEditing ? 'text-amber-600 dark:text-amber-400' : ''}`}
+                                                    >
+                                                        {formatCurrency(
+                                                            isEditing
+                                                                ? previewTotal
+                                                                : order.total_amount,
+                                                        )}
+                                                    </TableCell>
+                                                    {isEditing && (
+                                                        <TableCell />
+                                                    )}
+                                                </TableRow>
+                                            </TableFooter>
+                                        </Table>
+                                    </div>
+                                </CardContent>
+                            </Card>
+
+                            {order.history_logs &&
+                                order.history_logs.length > 0 &&
+                                !isEditing && (
+                                    <Card>
+                                        <CardHeader>
+                                            <CardTitle className="text-base">
+                                                Riwayat pesanan
+                                            </CardTitle>
+                                        </CardHeader>
+                                        <CardContent className="space-y-3">
+                                            {order.history_logs.map((log) => (
+                                                <div
+                                                    key={log.id}
+                                                    className="flex gap-3 text-sm"
+                                                >
+                                                    <div className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/40" />
+                                                    <div className="min-w-0 flex-1">
+                                                        <p>{log.message}</p>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            {log.user.username} ·{' '}
+                                                            {log.created_at}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </CardContent>
+                                    </Card>
+                                )}
                         </div>
 
-                        {/* Sticky Footer with Glassmorphism */}
-                        <SheetFooter className="p-6 md:p-10 bg-background/95 backdrop-blur-3xl border-t-2 border-primary/5 flex-col md:flex-row gap-4 shrink-0 z-50 mt-0">
+                        <SheetFooter className="flex-row flex-wrap items-center gap-2 border-t p-6">
                             {isEditing ? (
-                                <div className="w-full flex flex-col sm:flex-row items-center justify-end gap-3 md:gap-4">
+                                <>
                                     <Button
-                                        className="w-full sm:w-auto rounded-full px-10 md:px-14 bg-amber-500 hover:bg-amber-600 font-[1000] italic h-14 md:h-16 shadow-[0_15px_30px_-5px_rgba(245,158,11,0.3)] text-sm md:text-lg uppercase tracking-widest transition-all hover:-translate-y-1 active:translate-y-0"
                                         onClick={handleSaveRevision}
-                                        disabled={isSaving || editedItems.length === 0}
+                                        disabled={
+                                            isSaving || editedItems.length === 0
+                                        }
                                     >
-                                        {isSaving ? <Loader2 className="w-6 h-6 animate-spin mr-3" /> : <Save className="w-6 h-6 mr-3" />}
-                                        SIMPAN REVISI
+                                        {isSaving ? (
+                                            <Loader2 className="animate-spin" />
+                                        ) : (
+                                            <Save />
+                                        )}
+                                        Simpan revisi
                                     </Button>
                                     <Button
                                         variant="outline"
-                                        className="w-full sm:w-auto rounded-full px-10 h-14 md:h-16 font-black italic border-2 border-muted-foreground/20 hover:bg-muted text-sm uppercase tracking-widest transition-all"
                                         onClick={() => setIsEditing(false)}
-                                        disabled={isSaving}
                                     >
-                                        BATALKAN
+                                        Batal
                                     </Button>
-                                </div>
+                                </>
                             ) : (
-                                <div className="w-full flex flex-col md:flex-row items-stretch md:items-center gap-3">
-                                    <div className="flex-1 flex flex-col sm:flex-row items-stretch md:items-center gap-3 md:gap-4">
-                                        {order.permissions.can_approve && (
+                                <>
+                                    {order.permissions.can_approve && (
+                                        <Button onClick={handleApprove}>
+                                            <CheckCircle /> Setujui
+                                        </Button>
+                                    )}
+                                    {order.permissions.can_edit && (
+                                        <Button
+                                            variant="outline"
+                                            onClick={toggleEdit}
+                                        >
+                                            <Edit /> Revisi
+                                        </Button>
+                                    )}
+                                    {order.permissions.can_generate_invoice && (
+                                        <Button
+                                            variant="outline"
+                                            onClick={handlePrintInvoice}
+                                        >
+                                            <Printer /> Cetak invoice
+                                        </Button>
+                                    )}
+                                    {order.permissions.can_reject && (
+                                        <Button
+                                            variant="outline"
+                                            onClick={() => onReject?.(order)}
+                                        >
+                                            <XCircle /> Tolak
+                                        </Button>
+                                    )}
+                                    {order.permissions.can_cancel && (
+                                        <Button
+                                            variant="outline"
+                                            onClick={handleCancel}
+                                        >
+                                            <XCircle /> Batalkan
+                                        </Button>
+                                    )}
+                                    {order.is_trashed && (
+                                        <Button onClick={handleRestore}>
+                                            <CheckCircle /> Pulihkan
+                                        </Button>
+                                    )}
+                                    {order.status === 'CANCELLED' &&
+                                        !order.is_trashed && (
                                             <Button
-                                                className="rounded-full px-8 md:px-10 bg-emerald-500 hover:bg-emerald-600 font-[1000] italic h-12 md:h-14 shadow-[0_10px_20px_-5px_rgba(16,185,129,0.3)] text-[11px] md:text-sm uppercase tracking-widest transition-all hover:-translate-y-1"
-                                                onClick={handleApprove}
-                                            >
-                                                <CheckCircle className="w-5 h-5 mr-2.5" /> SETUJUI
-                                            </Button>
-                                        )}
-
-                                        {order.permissions.can_edit && (
-                                            <Button
-                                                variant="secondary"
-                                                className="rounded-full px-8 md:px-10 font-[1000] italic h-12 md:h-14 shadow-lg bg-blue-500 hover:bg-blue-600 text-white text-[11px] md:text-sm uppercase tracking-widest transition-all hover:-translate-y-1"
-                                                onClick={toggleEdit}
-                                            >
-                                                <Edit className="w-5 h-5 mr-2.5" /> EDIT ORDER
-                                            </Button>
-                                        )}
-
-                                        {order.permissions.can_reject && (
-                                            <Button
-                                                variant="destructive"
-                                                className="rounded-full px-8 md:px-10 font-[1000] italic h-12 md:h-14 shadow-[0_10px_20px_-5px_rgba(239,68,68,0.3)] border-2 border-destructive/20 text-[11px] md:text-sm uppercase tracking-widest transition-all hover:-translate-y-1"
-                                                onClick={() => onReject?.(order)}
-                                            >
-                                                <XCircle className="w-5 h-5 mr-2.5" /> TOLAK
-                                            </Button>
-                                        )}
-
-                                        {order.permissions.can_cancel && (
-                                            <Button
-                                                variant="outline"
-                                                className="rounded-full px-8 md:px-10 font-black italic h-12 md:h-14 border-2 border-destructive/30 text-destructive hover:bg-destructive/5 text-[11px] md:text-sm uppercase tracking-widest transition-all"
-                                                onClick={handleCancel}
-                                            >
-                                                <XCircle className="w-5 h-5 mr-2.5" /> BATALKAN
-                                            </Button>
-                                        )}
-
-                                        {order.permissions.can_generate_invoice && (
-                                            <Button
-                                                className="rounded-full px-8 md:px-10 bg-indigo-600 hover:bg-indigo-700 font-[1000] italic h-12 md:h-14 shadow-[0_10px_20px_-5px_rgba(79,70,229,0.3)] text-[11px] md:text-sm uppercase tracking-widest transition-all hover:-translate-y-1"
-                                                onClick={handlePrintInvoice}
-                                            >
-                                                <Printer className="w-5 h-5 mr-2.5" /> {order.jenis_pesanan === 'opening' ? 'CETAK LAPORAN' : 'CETAK INVOICE'}
-                                            </Button>
-                                        )}
-
-                                        {order.is_trashed && (
-                                            <Button
-                                                className="rounded-full px-8 md:px-10 bg-emerald-600 hover:bg-emerald-700 font-[1000] italic h-12 md:h-14 shadow-[0_10px_20px_-5px_rgba(16,185,129,0.3)] text-[11px] md:text-sm uppercase tracking-widest transition-all hover:-translate-y-1"
-                                                onClick={handleRestore}
-                                            >
-                                                <CheckCircle className="w-5 h-5 mr-2.5" /> PULIHKAN DARI TRASH
-                                            </Button>
-                                        )}
-
-                                        {order.status === 'CANCELLED' && !order.is_trashed && (
-                                            <Button
-                                                className="rounded-full px-8 md:px-10 bg-emerald-600 hover:bg-emerald-700 font-[1000] italic h-12 md:h-14 shadow-[0_10px_20px_-5px_rgba(16,185,129,0.3)] text-[11px] md:text-sm uppercase tracking-widest transition-all hover:-translate-y-1"
                                                 onClick={handleRestoreCancelled}
                                             >
-                                                <CheckCircle className="w-5 h-5 mr-2.5" /> AKTIFKAN KEMBALI
+                                                <CheckCircle /> Aktifkan kembali
                                             </Button>
                                         )}
-                                    </div>
                                     <Button
                                         variant="ghost"
-                                        className="rounded-full px-12 font-black text-xs uppercase tracking-[0.3em] h-12 md:h-14 hover:bg-foreground hover:text-background transition-all group"
+                                        className="ml-auto"
                                         onClick={() => onOpenChange(false)}
                                     >
-                                        TUTUP <ChevronRight className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
+                                        Tutup
                                     </Button>
-                                </div>
+                                </>
                             )}
                         </SheetFooter>
-                    </div>
+                    </>
                 ) : (
-                    <div className="p-20 flex flex-col items-center justify-center gap-6 text-muted-foreground italic font-[1000] text-center h-[60vh]">
-                        <div className="relative">
-                            <Loader2 className="w-12 h-12 text-primary animate-spin" />
-                            <div className="absolute inset-0 bg-primary/20 blur-xl rounded-full" />
-                        </div>
-                        <p className="text-base md:text-xl tracking-tighter">Sinkronisasi data pesanan...</p>
-                        <Button variant="outline" className="rounded-full px-8" onClick={() => onOpenChange(false)}>Kembali Ke Beranda</Button>
-                    </div>
+                    <>
+                        <SheetHeader className="border-b p-6">
+                            <SheetTitle>Detail pesanan</SheetTitle>
+                            <SheetDescription>
+                                Data pesanan tidak tersedia.
+                            </SheetDescription>
+                        </SheetHeader>
+                        <Empty className="flex-1">
+                            <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                    <Package />
+                                </EmptyMedia>
+                                <EmptyTitle>Pesanan tidak ditemukan</EmptyTitle>
+                                <EmptyDescription>
+                                    Pesanan mungkin sudah dihapus atau Anda
+                                    tidak memiliki akses.
+                                </EmptyDescription>
+                            </EmptyHeader>
+                            <EmptyContent>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => onOpenChange(false)}
+                                >
+                                    Tutup
+                                </Button>
+                            </EmptyContent>
+                        </Empty>
+                    </>
                 )}
             </SheetContent>
+
+            <AlertDialog
+                open={confirmAction !== null}
+                onOpenChange={(isOpen) => !isOpen && setConfirmAction(null)}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {confirmAction?.title}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {confirmAction?.description}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Batal</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                confirmAction?.run();
+                                setConfirmAction(null);
+                            }}
+                        >
+                            {confirmAction?.confirmLabel ?? 'Lanjutkan'}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </Sheet>
     );
 }
+

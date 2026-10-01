@@ -1,19 +1,69 @@
 import { Head, usePage, router, useForm } from '@inertiajs/react';
 import {
-    ShoppingCart, Eye, CheckCircle, XCircle, Filter, Loader2, ArrowRight, Package, User, Clock,
-    AlertCircle, Trash2, Search, Minus, Plus, Tag, Calendar, CreditCard, Pencil, Check, X
+    ShoppingCart, Eye, CheckCircle, XCircle, Loader2, Package, Clock,
+    AlertCircle, Trash2, Search, Minus, Plus, Tag, CreditCard, Pencil, Check, X,
+    ChevronDown, Download, MoreHorizontal, RotateCcw
 } from 'lucide-react';
 import { useState, useEffect, useMemo } from 'react';
 import { OrderDetailSheet } from '@/components/order-detail-modal';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button, buttonVariants } from '@/components/ui/button';
+import {
+    Card,
+    CardContent,
+    CardDescription,
+    CardHeader,
+    CardTitle,
+} from '@/components/ui/card';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+    Empty,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+} from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Pagination, SearchInput } from '@/components/ui/pagination';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { index as ordersIndex, approve as ordersApprove, reject as ordersReject, cancel as ordersCancel, destroy as ordersDestroy, restore as ordersRestore, restoreCancelled as ordersRestoreCancelled } from '@/routes/orders/index';
+import { Separator } from '@/components/ui/separator';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableFooter,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { index as ordersIndex, approve as ordersApprove, reject as ordersReject, cancel as ordersCancel, destroy as ordersDestroy, restore as ordersRestore, restoreCancelled as ordersRestoreCancelled, markAsPaid } from '@/routes/orders/index';
 
 interface StockWarning {
     product_name: string;
@@ -66,6 +116,12 @@ export default function OrderIndex() {
     const [isTypesModalOpen, setIsTypesModalOpen] = useState(false);
     const [editingType, setEditingType] = useState<any>(null);
     const [availableProducts, setAvailableProducts] = useState<any[]>([]);
+    const [confirmAction, setConfirmAction] = useState<{
+        title: string;
+        description: string;
+        confirmLabel: string;
+        run: () => void;
+    } | null>(null);
 
 
 
@@ -152,10 +208,13 @@ export default function OrderIndex() {
         });
     };
 
-    const handleCancel = (id: string) => {
-        if (confirm('Batalkan pesanan ini? Tindakan ini tidak dapat dibatalkan.')) {
-            router.patch(ordersCancel.url(id));
-        }
+    const askCancel = (order: Order) => {
+        setConfirmAction({
+            title: 'Batalkan pesanan ini?',
+            description: `Pesanan ${order.order_number} akan dibatalkan. Tindakan ini tidak dapat diurungkan.`,
+            confirmLabel: 'Batalkan pesanan',
+            run: () => router.patch(ordersCancel.url(order.id)),
+        });
     };
 
     const handleDelete = (id: string) => {
@@ -177,22 +236,46 @@ export default function OrderIndex() {
         }
     };
 
-    const handleMarkAsPaid = (id: string) => {
-        if (confirm('Tandai pesanan ini sebagai LUNAS secara manual?')) {
-            router.post(`/orders/${id}/mark-as-paid`);
-        }
+    const askMarkAsPaid = (order: Order) => {
+        setConfirmAction({
+            title: 'Tandai lunas?',
+            description: `Pesanan ${order.order_number} akan ditandai LUNAS secara manual.`,
+            confirmLabel: 'Tandai lunas',
+            run: () => router.post(markAsPaid.url(order.id)),
+        });
     };
-    const handleRestore = (id: string) => {
-        if (confirm('Pulihkan pesanan ini dari tempat sampah?')) {
-            router.post(ordersRestore.url(id));
-        }
+    const askRestore = (order: Order) => {
+        setConfirmAction({
+            title: 'Pulihkan pesanan?',
+            description: `Pesanan ${order.order_number} akan dikembalikan dari tempat sampah.`,
+            confirmLabel: 'Pulihkan',
+            run: () => router.post(ordersRestore.url(order.id)),
+        });
     };
 
-    const handleRestoreCancelled = (id: string) => {
-        if (confirm('Aktifkan kembali pesanan yang dibatalkan ini? Status akan kembali menjadi PENDING.')) {
-            router.post(ordersRestoreCancelled.url(id));
-        }
+    const askRestoreCancelled = (order: Order) => {
+        setConfirmAction({
+            title: 'Aktifkan kembali pesanan?',
+            description: `Status pesanan ${order.order_number} akan kembali menjadi PENDING.`,
+            confirmLabel: 'Aktifkan',
+            run: () => router.post(ordersRestoreCancelled.url(order.id)),
+        });
     };
+
+    const hasActiveFilter = Boolean(
+        searchQuery ||
+            (statusFilter && statusFilter !== 'ALL') ||
+            (jenisPesananFilter && jenisPesananFilter !== 'ALL') ||
+            startDate ||
+            endDate,
+    );
+
+    const hasRowActions = (order: Order) =>
+        order.is_trashed ||
+        order.permissions.can_approve ||
+        order.permissions.can_reject ||
+        order.permissions.can_cancel ||
+        auth_role === 'SUPERADMIN';
 
     const previewTotal = useMemo(() => {
         return createOrderForm.data.items.reduce((acc, item) => acc + (item.price || 0) * item.quantity, 0);
@@ -234,348 +317,481 @@ export default function OrderIndex() {
     }, [createOrderForm.data.buyer_id, availableProducts]);
 
     return (
-        <div className="flex flex-1 flex-col gap-8 p-6 md:p-8 lg:p-10 w-full max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700">
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 md:p-6">
             <Head title="Manajemen Pesanan" />
 
             {/* Feedback banner: without this, failed actions look like nothing happened */}
             {flash?.message && (
-                <div className="flex items-start gap-3 rounded-2xl border-2 border-emerald-500/20 bg-emerald-500/10 px-5 py-4 text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle className="h-5 w-5 shrink-0 mt-0.5" />
-                    <p className="font-bold text-sm">{flash.message}</p>
-                </div>
+                <Alert>
+                    <CheckCircle />
+                    <AlertDescription>{flash.message}</AlertDescription>
+                </Alert>
             )}
-            {(flash?.error || (pageErrors && Object.keys(pageErrors).length > 0)) && (
-                <div className="flex items-start gap-3 rounded-2xl border-2 border-destructive/20 bg-destructive/10 px-5 py-4 text-destructive">
-                    <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                        {flash?.error && <p className="font-bold text-sm">{flash.error}</p>}
-                        {pageErrors && Object.values(pageErrors).map((msg, i) => (
-                            <p key={i} className="font-bold text-sm">{String(msg)}</p>
-                        ))}
-                    </div>
-                </div>
+            {(flash?.error ||
+                (pageErrors && Object.keys(pageErrors).length > 0)) && (
+                <Alert variant="destructive">
+                    <AlertCircle />
+                    <AlertDescription>
+                        <div className="space-y-1">
+                            {flash?.error && <p>{flash.error}</p>}
+                            {pageErrors &&
+                                Object.values(pageErrors).map((msg, i) => (
+                                    <p key={i}>{String(msg)}</p>
+                                ))}
+                        </div>
+                    </AlertDescription>
+                </Alert>
             )}
 
-            {/* Header Section */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-2">
-                    <h1 className="text-4xl font-black tracking-tight bg-gradient-to-br from-foreground to-foreground/60 bg-clip-text text-transparent italic flex items-center gap-3">
-                        <ShoppingCart className="h-10 w-10 text-primary" />
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                    <h1 className="text-2xl font-semibold tracking-tight">
                         Manajemen Pesanan
                     </h1>
-                    <p className="text-muted-foreground text-lg font-medium">
-                        Pantau dan proses pesanan dari seluruh jaringan Shosha Mart.
+                    <p className="text-sm text-muted-foreground">
+                        Pantau dan proses pesanan dari seluruh jaringan Shosha
+                        Mart.
                     </p>
                 </div>
 
                 {auth_role === 'SUPERADMIN' && (
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                         <Button
                             onClick={() => {
                                 setIsCreateModalOpen(true);
 
                                 if (availableProducts.length === 0) {
-                                    fetch('/api/products').then(res => res.json()).then(setAvailableProducts);
+                                    fetch('/api/products')
+                                        .then((res) => res.json())
+                                        .then(setAvailableProducts);
                                 }
                             }}
-                            className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-black italic uppercase tracking-widest px-8 h-14 shadow-2xl shadow-emerald-200 flex items-center gap-2 group"
                         >
-                            <ShoppingCart className="h-5 w-5 group-hover:scale-110 transition-transform" />
-                            TAMBAH PESANAN
-                        </Button>
-                        <Button
-                            onClick={() => {
-                                setReportData(prev => ({ ...prev, start_date: startDate, end_date: endDate }));
-                                setIsReportModalOpen(true);
-                            }}
-                            variant="outline"
-                            className="rounded-full border-2 border-primary/20 hover:bg-primary/5 text-primary font-black italic uppercase tracking-widest px-8 h-14 flex items-center gap-2 group"
-                        >
-                            <Filter className="h-5 w-5 group-hover:rotate-12 transition-transform" />
-                            EXPORT LAPORAN
-                        </Button>
-                        <Button
-                            onClick={() => setIsTypesModalOpen(true)}
-                            variant="outline"
-                            className="rounded-full border-2 border-emerald-500/20 hover:bg-emerald-500/5 text-emerald-600 font-black italic uppercase tracking-widest px-8 h-14 flex items-center gap-2 group"
-                        >
-                            <Tag className="h-5 w-5 group-hover:rotate-12 transition-transform" />
-                            PENGATURAN JENIS
+                            <Plus /> Tambah pesanan
                         </Button>
 
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="outline">
+                                    Lainnya <ChevronDown />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                                <DropdownMenuItem
+                                    onSelect={() => {
+                                        setReportData((prev) => ({
+                                            ...prev,
+                                            start_date: startDate,
+                                            end_date: endDate,
+                                        }));
+                                        setIsReportModalOpen(true);
+                                    }}
+                                >
+                                    <Download /> Export laporan
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    onSelect={() => setIsTypesModalOpen(true)}
+                                >
+                                    <Tag /> Pengaturan jenis
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 )}
             </div>
 
-            {/* Main Table Card */}
-            <Card className="border-sidebar-border/50 shadow-2xl shadow-foreground/5 overflow-hidden">
-                <CardHeader className="bg-muted/30 border-b border-sidebar-border/50 py-6 px-8">
-                    <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
+            <Card>
+                <CardContent className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                    <div className="grid min-w-56 flex-1 gap-2">
+                        <Label htmlFor="order-search">Cari</Label>
                         <SearchInput
                             value={searchQuery}
                             onChange={setSearchQuery}
-                            placeholder="Cari ID Pesanan atau Buyer..."
-                            className="md:w-96"
+                            placeholder="No. pesanan, pemesan, atau cabang"
                         />
-                        <div className="flex flex-wrap items-center gap-4 w-full md:w-auto">
-                            {/* Filter Status */}
-                            <div className="flex items-center gap-2 flex-1 min-w-[200px] md:flex-none">
-                                <div className="flex items-center gap-2 bg-background border-2 border-primary/10 rounded-full pl-3 pr-1 h-12 shadow-sm w-full">
-                                    <Filter className="h-4 w-4 text-primary shrink-0" />
-                                    <span className="text-[10px] uppercase tracking-wider font-black text-muted-foreground whitespace-nowrap">Status</span>
-                                    <Select value={statusFilter} onValueChange={setStatusFilter}>
-                                        <SelectTrigger className="border-none bg-transparent h-9 focus:ring-0 font-bold text-xs shadow-none px-2 shadow-none focus-visible:ring-0">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent className="rounded-xl border-none shadow-2xl">
-                                            <SelectItem value="ALL">Semua Status</SelectItem>
-                                            <SelectItem value="PENDING">Menunggu</SelectItem>
-                                            <SelectItem value="APPROVED">Disetujui</SelectItem>
-                                            <SelectItem value="paid">Sudah Bayar</SelectItem>
-                                            <SelectItem value="verified">Lunas</SelectItem>
-                                            <SelectItem value="REJECTED">Ditolak</SelectItem>
-                                            <SelectItem value="CANCELLED">Dibatalkan</SelectItem>
-                                            {auth_role === 'SUPERADMIN' && <SelectItem value="TRASHED">Tempat Sampah</SelectItem>}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
+                    </div>
 
-                            {/* Filter Jenis */}
-                            <div className="flex items-center gap-2 flex-1 min-w-[200px] md:flex-none">
-                                <div className="flex items-center gap-2 bg-background border-2 border-primary/10 rounded-full pl-3 pr-1 h-12 shadow-sm w-full">
-                                    <Tag className="h-4 w-4 text-primary shrink-0" />
-                                    <span className="text-[10px] uppercase tracking-wider font-black text-muted-foreground whitespace-nowrap">Jenis</span>
-                                    <Select value={jenisPesananFilter} onValueChange={setJenisPesananFilter}>
-                                        <SelectTrigger className="border-none bg-transparent h-9 focus:ring-0 font-bold text-xs shadow-none px-2 shadow-none focus-visible:ring-0 capitalize">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent className="rounded-xl border-none shadow-2xl">
-                                            <SelectItem value="ALL">Semua Jenis</SelectItem>
-                                            {(availableTypes as string[]).map(type => (
-                                                <SelectItem key={type} value={type} className="capitalize font-bold">{type}</SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                            </div>
+                    <div className="grid min-w-36 flex-1 gap-2">
+                        <Label htmlFor="order-status">Status</Label>
+                        <Select
+                            value={statusFilter}
+                            onValueChange={setStatusFilter}
+                        >
+                            <SelectTrigger
+                                id="order-status"
+                                className="w-full"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="ALL">
+                                    Semua status
+                                </SelectItem>
+                                <SelectItem value="PENDING">
+                                    Menunggu
+                                </SelectItem>
+                                <SelectItem value="APPROVED">
+                                    Disetujui
+                                </SelectItem>
+                                <SelectItem value="REJECTED">
+                                    Ditolak
+                                </SelectItem>
+                                <SelectItem value="CANCELLED">
+                                    Dibatalkan
+                                </SelectItem>
+                                <SelectItem value="paid">
+                                    Sudah Bayar
+                                </SelectItem>
+                                <SelectItem value="verified">Lunas</SelectItem>
+                                {auth_role === 'SUPERADMIN' && (
+                                    <SelectItem value="TRASHED">
+                                        Terhapus
+                                    </SelectItem>
+                                )}
+                            </SelectContent>
+                        </Select>
+                    </div>
 
-                            {/* Filter Periode */}
-                            <div className="flex items-center gap-2 w-full lg:w-auto">
-                                <div className="flex items-center gap-3 bg-background border-2 border-primary/10 rounded-full px-4 h-12 shadow-sm w-full overflow-hidden">
-                                    <div className="flex items-center gap-2 shrink-0">
-                                        <Calendar className="h-4 w-4 text-primary" />
-                                        <span className="text-[10px] uppercase tracking-wider font-black text-muted-foreground whitespace-nowrap">Periode</span>
-                                    </div>
-                                    
-                                    <div className="flex items-center gap-2 flex-1">
-                                        <Input
-                                            type="date"
-                                            value={startDate}
-                                            onChange={(e) => setStartDate(e.target.value)}
-                                            className="border-none bg-transparent h-9 p-0 focus-visible:ring-0 text-xs font-bold text-center w-full min-w-[110px]"
-                                        />
-                                        <span className="text-primary/30 font-black text-xs">TO</span>
-                                        <Input
-                                            type="date"
-                                            value={endDate}
-                                            onChange={(e) => setEndDate(e.target.value)}
-                                            className="border-none bg-transparent h-9 p-0 focus-visible:ring-0 text-xs font-bold text-center w-full min-w-[110px]"
-                                        />
-                                    </div>
+                    <div className="grid min-w-40 flex-1 gap-2">
+                        <Label htmlFor="order-type">Jenis</Label>
+                        <Select
+                            value={jenisPesananFilter}
+                            onValueChange={setJenisPesananFilter}
+                        >
+                            <SelectTrigger id="order-type" className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="ALL">Semua jenis</SelectItem>
+                                {availableTypes?.map((type: string) => (
+                                    <SelectItem key={type} value={type}>
+                                        {type}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
 
-                                    {(startDate || endDate) && (
-                                        <Button 
-                                            variant="ghost" 
-                                            size="icon" 
-                                            className="h-8 w-8 rounded-full hover:bg-destructive/10 text-destructive shrink-0"
-                                            onClick={() => {
-                                                setStartDate('');
-                                                setEndDate('');
-                                            }}
-                                        >
-                                            <XCircle className="h-4 w-4" />
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
+                    <div className="grid shrink-0 gap-2">
+                        <Label htmlFor="order-start">Rentang tanggal</Label>
+                        <div className="flex items-center gap-2">
+                            <Input
+                                id="order-start"
+                                type="date"
+                                className="w-36"
+                                value={startDate}
+                                max={endDate || undefined}
+                                onChange={(e) => setStartDate(e.target.value)}
+                            />
+                            <span className="text-sm text-muted-foreground">
+                                —
+                            </span>
+                            <Input
+                                id="order-end"
+                                type="date"
+                                className="w-36"
+                                aria-label="Sampai tanggal"
+                                value={endDate}
+                                min={startDate || undefined}
+                                onChange={(e) => setEndDate(e.target.value)}
+                            />
                         </div>
                     </div>
-                </CardHeader>
+
+                    <Button
+                        variant="ghost"
+                        className="ml-auto shrink-0"
+                        onClick={() => {
+                            setSearchQuery('');
+                            setStatusFilter('ALL');
+                            setJenisPesananFilter('ALL');
+                            setStartDate('');
+                            setEndDate('');
+                        }}
+                        disabled={!hasActiveFilter}
+                    >
+                        <RotateCcw /> Reset
+                    </Button>
+                </CardContent>
+            </Card>
+
+            <Card>
                 <CardContent className="p-0">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-sm text-left">
-                            <thead className="bg-muted/20 text-[10px] uppercase font-black tracking-widest text-muted-foreground">
-                                <tr>
-                                    <th className="px-8 py-4">ID & Jenis Pesanan</th>
-                                    <th className="px-6 py-4">Cabang</th>
-                                    <th className="px-6 py-4">Buyer & Tier</th>
-                                    <th className="px-6 py-4">Total Tagihan</th>
-                                    <th className="px-6 py-4 text-center">Status</th>
-                                    <th className="px-8 py-4 text-right">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border/50">
-                                {orders.data.map((order: Order) => (
-                                    <tr key={order.id} className="hover:bg-muted/10 transition-colors group">
-                                        <td className="px-8 py-6">
-                                            <div className="flex items-center gap-4">
-                                                <div className="h-12 w-12 rounded-2xl bg-primary/5 flex items-center justify-center font-bold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-all duration-300">
-                                                    <Package className="h-6 w-6" />
-                                                </div>
-                                                <div>
-                                                    <div className="font-black text-foreground text-sm flex items-center gap-1 uppercase tracking-tight">
-                                                        #{order.order_number?.split('-').pop()}
-                                                        {order.is_printed ? (
-                                                            <span title="Ter-cetak">
-                                                                <CheckCircle className="h-3.5 w-3.5 text-emerald-500 fill-emerald-500/10" />
-                                                            </span>
-                                                        ) : (
-                                                            order.status === 'APPROVED' && (
-                                                                <Badge className="bg-amber-500/10 text-amber-500 border-amber-500/20 text-[8px] font-black italic px-1.5 py-0 h-4 uppercase tracking-tighter">
-                                                                    BELUM CETAK
-                                                                </Badge>
-                                                            )
-                                                        )}
-                                                    </div>
-                                                    <Badge className="text-[10px] bg-primary/10 text-primary border-primary/20 font-black italic uppercase tracking-wider py-0.5 px-2 rounded-[0.4rem]">
-                                                        {order.jenis_pesanan}
-                                                    </Badge>
-                                                    <div className="text-[9px] text-muted-foreground font-medium italic mt-1">
-                                                        {new Date(order.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-6">
-                                            <div className="flex flex-col">
-                                                <span className="font-black text-sm tracking-tighter uppercase italic text-foreground">{order.buyer.branch_name || 'Bukan Cabang'}</span>
-                                                <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest opacity-60">LOKASI PENGIRIMAN</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-6">
-                                            <div className="flex items-center gap-2 mb-1">
-                                                <User className="w-3 h-3 text-muted-foreground" />
-                                                <span className="font-bold text-sm tracking-tight">{order.buyer.username}</span>
-                                            </div>
-                                            <Badge variant="secondary" className="text-[9px] font-black tracking-widest uppercase py-0 px-2 rounded-sm opacity-70">
-                                                {order.tier.name}
-                                            </Badge>
-                                        </td>
-                                        <td className="px-6 py-6">
-                                            <div className="font-black text-base text-primary tracking-tighter">{formatCurrency(order.total_amount)}</div>
-                                        </td>
-                                        <td className="px-6 py-6 text-center">
-                                            {order.is_trashed ? getStatusBadge('trashed') : getStatusBadge(order.status)}
-                                        </td>
-                                        <td className="px-8 py-6 text-right">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={() => {
-                                                        setSelectedOrderId(order.id); setIsDetailOpen(true);
-                                                    }}
-                                                    className="rounded-full font-bold hover:bg-primary/10 hover:text-primary gap-1"
-                                                >
-                                                    <Eye className="h-4 w-4" /> Detail
-                                                </Button>
-
-                                                <div className="flex items-center gap-2 ml-2 border-l pl-2">
-                                                    {order.is_trashed ? (
-                                                        <Button
-                                                            variant="default"
-                                                            size="sm"
-                                                            onClick={() => handleRestore(order.id)}
-                                                            className="rounded-full h-8 text-[10px] font-black uppercase bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-500/20"
-                                                        >
-                                                            <CheckCircle className="h-3 w-3 mr-1" />
-                                                            Pulihkan
-                                                        </Button>
+                    {orders.data.length === 0 ? (
+                        <Empty className="py-12">
+                            <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                    <Package />
+                                </EmptyMedia>
+                                <EmptyTitle>Tidak ada pesanan</EmptyTitle>
+                                <EmptyDescription>
+                                    Belum ada pesanan yang cocok dengan filter
+                                    saat ini.
+                                </EmptyDescription>
+                            </EmptyHeader>
+                        </Empty>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="pl-6">
+                                            No. pesanan
+                                        </TableHead>
+                                        <TableHead>Pemesan</TableHead>
+                                        <TableHead>Cabang</TableHead>
+                                        <TableHead>Tier</TableHead>
+                                        <TableHead>Jenis</TableHead>
+                                        <TableHead>Tanggal</TableHead>
+                                        <TableHead className="text-right">
+                                            Total
+                                        </TableHead>
+                                        <TableHead>Status</TableHead>
+                                        <TableHead className="pr-6 text-right">
+                                            Aksi
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {orders.data.map((order: Order) => (
+                                        <TableRow key={order.id}>
+                                            <TableCell className="pl-6 font-mono text-xs whitespace-nowrap text-muted-foreground">
+                                                <div className="flex items-center gap-1.5">
+                                                    {order.order_number}
+                                                    {order.is_printed ? (
+                                                        <span title="Sudah dicetak">
+                                                            <CheckCircle className="size-3.5 text-emerald-500" />
+                                                        </span>
                                                     ) : (
-                                                        <>
-                                                            {(order.permissions.can_approve || order.permissions.can_reject) && (
-                                                                <>
-                                                                    {order.permissions.can_approve && (
-                                                                        <Button
-                                                                            variant="default"
-                                                                            size="icon"
-                                                                            onClick={() => setApprovingOrder(order)}
-                                                                            className="rounded-full bg-emerald-500 hover:bg-emerald-600 h-8 w-8 shadow-lg shadow-emerald-500/20"
-                                                                        >
-                                                                            <CheckCircle className="h-4 w-4" />
-                                                                        </Button>
-                                                                    )}
-                                                                    {order.permissions.can_reject && (
-                                                                        <Button
-                                                                            variant="destructive"
-                                                                            size="icon"
-                                                                            onClick={() => setRejectingOrder(order)}
-                                                                            className="rounded-full h-8 w-8 shadow-lg shadow-destructive/20"
-                                                                        >
-                                                                            <XCircle className="h-4 w-4" />
-                                                                        </Button>
-                                                                    )}
-                                                                </>
-                                                            )}
+                                                        order.status ===
+                                                            'APPROVED' && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-amber-500/20 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                                                            >
+                                                                Belum cetak
+                                                            </Badge>
+                                                        )
+                                                    )}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="font-medium whitespace-nowrap">
+                                                {order.nama_pemesan ||
+                                                    order.buyer.username}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap text-muted-foreground">
+                                                {order.buyer.branch_name || '—'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge variant="secondary">
+                                                    {order.tier.name}
+                                                </Badge>
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap text-muted-foreground capitalize">
+                                                {order.jenis_pesanan}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap text-muted-foreground">
+                                                {new Date(
+                                                    order.created_at,
+                                                ).toLocaleDateString('id-ID', {
+                                                    day: 'numeric',
+                                                    month: 'short',
+                                                    year: 'numeric',
+                                                })}
+                                            </TableCell>
+                                            <TableCell className="text-right font-medium tabular-nums whitespace-nowrap">
+                                                {formatCurrency(
+                                                    order.total_amount,
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                {order.is_trashed
+                                                    ? getStatusBadge('trashed')
+                                                    : getStatusBadge(
+                                                          order.status,
+                                                      )}
+                                            </TableCell>
+                                            <TableCell className="pr-6 text-right">
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                            setSelectedOrderId(
+                                                                order.id,
+                                                            );
+                                                            setIsDetailOpen(
+                                                                true,
+                                                            );
+                                                        }}
+                                                    >
+                                                        <Eye /> Detail
+                                                    </Button>
 
-                                                            {order.permissions.can_cancel && (
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    onClick={() => handleCancel(order.id)}
-                                                                    className="rounded-full h-8 text-[10px] font-black uppercase text-destructive hover:bg-destructive/10"
-                                                                >
-                                                                    Batal
-                                                                </Button>
-                                                            )}
-
-                                                            {order.status === 'CANCELLED' && auth_role === 'SUPERADMIN' && (
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    onClick={() => handleRestoreCancelled(order.id)}
-                                                                    className="rounded-full h-8 text-[10px] font-black uppercase text-emerald-600 border-emerald-600/20 hover:bg-emerald-600/10"
-                                                                >
-                                                                    Aktifkan
-                                                                </Button>
-                                                            )}
-
-                                                            {order.status === 'APPROVED' && auth_role === 'SUPERADMIN' && (
-                                                                <Button
-                                                                    variant="default"
-                                                                    size="sm"
-                                                                    onClick={() => handleMarkAsPaid(order.id)}
-                                                                    className="rounded-full h-8 text-[10px] font-black uppercase bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-500/20"
-                                                                >
-                                                                    <CreditCard className="h-3 w-3 mr-1" />
-                                                                    Bayar Lunas
-                                                                </Button>
-                                                            )}
-
-                                                            {auth_role === 'SUPERADMIN' && (
+                                                    {hasRowActions(order) && (
+                                                        <DropdownMenu>
+                                                            <DropdownMenuTrigger
+                                                                asChild
+                                                            >
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="icon"
-                                                                    onClick={() => setDeletingOrder(order)}
-                                                                    className="rounded-full h-8 w-8 text-destructive hover:bg-destructive/10"
+                                                                    aria-label={`Aksi untuk ${order.order_number}`}
                                                                 >
-                                                                    <Trash2 className="h-4 w-4" />
+                                                                    <MoreHorizontal />
                                                                 </Button>
-                                                            )}
-                                                        </>
+                                                            </DropdownMenuTrigger>
+                                                            <DropdownMenuContent align="end">
+                                                                {order.is_trashed ? (
+                                                                    <DropdownMenuItem
+                                                                        onSelect={() =>
+                                                                            askRestore(
+                                                                                order,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <CheckCircle />{' '}
+                                                                        Pulihkan
+                                                                    </DropdownMenuItem>
+                                                                ) : (
+                                                                    <>
+                                                                        {order
+                                                                            .permissions
+                                                                            .can_approve && (
+                                                                            <DropdownMenuItem
+                                                                                onSelect={() =>
+                                                                                    setApprovingOrder(
+                                                                                        order,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <CheckCircle />{' '}
+                                                                                Setujui
+                                                                            </DropdownMenuItem>
+                                                                        )}
+                                                                        {order
+                                                                            .permissions
+                                                                            .can_reject && (
+                                                                            <DropdownMenuItem
+                                                                                onSelect={() =>
+                                                                                    setRejectingOrder(
+                                                                                        order,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <XCircle />{' '}
+                                                                                Tolak
+                                                                            </DropdownMenuItem>
+                                                                        )}
+                                                                        {order.status ===
+                                                                            'APPROVED' &&
+                                                                            auth_role ===
+                                                                                'SUPERADMIN' && (
+                                                                                <DropdownMenuItem
+                                                                                    onSelect={() =>
+                                                                                        askMarkAsPaid(
+                                                                                            order,
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    <CreditCard />{' '}
+                                                                                    Bayar
+                                                                                    lunas
+                                                                                </DropdownMenuItem>
+                                                                            )}
+                                                                        {order.status ===
+                                                                            'CANCELLED' &&
+                                                                            auth_role ===
+                                                                                'SUPERADMIN' && (
+                                                                                <DropdownMenuItem
+                                                                                    onSelect={() =>
+                                                                                        askRestoreCancelled(
+                                                                                            order,
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    <RotateCcw />{' '}
+                                                                                    Aktifkan
+                                                                                    kembali
+                                                                                </DropdownMenuItem>
+                                                                            )}
+                                                                        {order
+                                                                            .permissions
+                                                                            .can_cancel && (
+                                                                            <DropdownMenuItem
+                                                                                variant="destructive"
+                                                                                onSelect={() =>
+                                                                                    askCancel(
+                                                                                        order,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <XCircle />{' '}
+                                                                                Batalkan
+                                                                            </DropdownMenuItem>
+                                                                        )}
+                                                                        {auth_role ===
+                                                                            'SUPERADMIN' && (
+                                                                            <DropdownMenuItem
+                                                                                variant="destructive"
+                                                                                onSelect={() =>
+                                                                                    setDeletingOrder(
+                                                                                        order,
+                                                                                    )
+                                                                                }
+                                                                            >
+                                                                                <Trash2 />{' '}
+                                                                                Hapus
+                                                                            </DropdownMenuItem>
+                                                                        )}
+                                                                    </>
+                                                                )}
+                                                            </DropdownMenuContent>
+                                                        </DropdownMenu>
                                                     )}
                                                 </div>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <Pagination links={orders.meta.links} className="px-8 py-4 border-t bg-muted/5" />
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    )}
+
+                    <Pagination
+                        links={orders.meta.links}
+                        className="border-t px-6 py-4"
+                    />
                 </CardContent>
             </Card>
+
+            {/* Konfirmasi aksi baris — menggantikan window.confirm() bawaan browser */}
+            <AlertDialog
+                open={confirmAction !== null}
+                onOpenChange={(open) => !open && setConfirmAction(null)}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {confirmAction?.title}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {confirmAction?.description}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Batal</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                confirmAction?.run();
+                                setConfirmAction(null);
+                            }}
+                        >
+                            {confirmAction?.confirmLabel ?? 'Lanjutkan'}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             {/* Detail Sheet */}
             <OrderDetailSheet
@@ -589,607 +805,942 @@ export default function OrderIndex() {
                 onApprove={(order) => setApprovingOrder(order)}
             />
 
-            {/* Approval Dialog — warns when approving will push stock negative */}
-            <Dialog open={!!approvingOrder} onOpenChange={(val) => !val && !isApproving && setApprovingOrder(null)}>
-                <DialogContent className="rounded-3xl">
-                    <DialogHeader>
-                        <DialogTitle className="text-2xl font-black italic text-emerald-600">Setujui Pesanan</DialogTitle>
-                        <DialogDescription className="font-medium">
-                            Pesanan #{approvingOrder?.order_number} dari {approvingOrder?.buyer.username}. Stok produk akan langsung dipotong setelah disetujui.
-                        </DialogDescription>
-                    </DialogHeader>
+            {/* Approval — warns when approving will push stock negative */}
+            <AlertDialog
+                open={!!approvingOrder}
+                onOpenChange={(val) =>
+                    !val && !isApproving && setApprovingOrder(null)
+                }
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Setujui pesanan ini?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Pesanan {approvingOrder?.order_number} dari{' '}
+                            {approvingOrder?.buyer.username}. Stok produk akan
+                            langsung dipotong setelah disetujui.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
 
-                    {approvingOrder?.stock_warnings && approvingOrder.stock_warnings.length > 0 && (
-                        <div className="rounded-2xl border-2 border-amber-500/30 bg-amber-500/10 p-5 space-y-3">
-                            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
-                                <AlertCircle className="h-5 w-5 shrink-0" />
-                                <p className="font-black italic uppercase text-sm tracking-wide">Stok Tidak Mencukupi</p>
+                    {approvingOrder?.stock_warnings &&
+                        approvingOrder.stock_warnings.length > 0 && (
+                            <div className="space-y-3">
+                                <Alert variant="destructive">
+                                    <AlertCircle />
+                                    <AlertTitle>
+                                        Stok tidak mencukupi
+                                    </AlertTitle>
+                                    <AlertDescription>
+                                        Produk berikut akan menjadi stok minus
+                                        jika pesanan ini tetap disetujui.
+                                    </AlertDescription>
+                                </Alert>
+                                <div className="max-h-56 overflow-y-auto rounded-md border">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead>Produk</TableHead>
+                                                <TableHead className="text-right">
+                                                    Stok
+                                                </TableHead>
+                                                <TableHead className="text-right">
+                                                    Diminta
+                                                </TableHead>
+                                                <TableHead className="text-right">
+                                                    Sisa
+                                                </TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {approvingOrder.stock_warnings.map(
+                                                (warning, i) => (
+                                                    <TableRow key={i}>
+                                                        <TableCell>
+                                                            {
+                                                                warning.product_name
+                                                            }
+                                                        </TableCell>
+                                                        <TableCell className="text-right tabular-nums">
+                                                            {warning.stock}
+                                                        </TableCell>
+                                                        <TableCell className="text-right tabular-nums">
+                                                            {warning.quantity}
+                                                        </TableCell>
+                                                        <TableCell className="text-right font-medium tabular-nums text-destructive">
+                                                            {warning.stock -
+                                                                warning.quantity}
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ),
+                                            )}
+                                        </TableBody>
+                                    </Table>
+                                </div>
                             </div>
-                            <p className="text-sm font-medium text-muted-foreground">
-                                Produk berikut akan menjadi stok minus jika pesanan ini disetujui:
-                            </p>
-                            <ul className="space-y-1.5">
-                                {approvingOrder.stock_warnings.map((warning, i) => (
-                                    <li key={i} className="text-sm font-bold flex items-center justify-between gap-4">
-                                        <span>{warning.product_name}</span>
-                                        <span className="text-destructive whitespace-nowrap">
-                                            {warning.stock} &minus; {warning.quantity} = {warning.stock - warning.quantity}
-                                        </span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
+                        )}
 
-                    <DialogFooter>
-                        <Button
-                            variant="outline"
-                            className="rounded-full font-black uppercase"
-                            onClick={() => setApprovingOrder(null)}
-                            disabled={isApproving}
-                        >
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={isApproving}>
                             Batal
-                        </Button>
-                        <Button
-                            className="rounded-full bg-emerald-500 hover:bg-emerald-600 font-black uppercase"
-                            onClick={confirmApprove}
+                        </AlertDialogCancel>
+                        <AlertDialogAction
                             disabled={isApproving}
+                            onClick={(e) => {
+                                e.preventDefault();
+                                confirmApprove();
+                            }}
                         >
-                            {isApproving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-2" />}
-                            {approvingOrder?.stock_warnings?.length ? 'Setujui Walau Stok Minus' : 'Setujui'}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                            {isApproving ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <CheckCircle />
+                            )}
+                            {approvingOrder?.stock_warnings?.length
+                                ? 'Setujui walau stok minus'
+                                : 'Setujui'}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
-            {/* Rejection Dialog */}
-            <Dialog open={!!rejectingOrder} onOpenChange={(val) => !val && setRejectingOrder(null)}>
-                <DialogContent className="rounded-3xl">
+            {/* Rejection */}
+            <Dialog
+                open={!!rejectingOrder}
+                onOpenChange={(val) => !val && setRejectingOrder(null)}
+            >
+                <DialogContent className="sm:max-w-md">
                     <DialogHeader>
-                        <DialogTitle className="text-2xl font-black italic text-destructive">Tolak Pesanan</DialogTitle>
+                        <DialogTitle>Tolak pesanan</DialogTitle>
                         <DialogDescription>
-                            Berikan alasan penolakan untuk pesanan #{rejectingOrder?.id.slice(0, 8)}. Alasan ini akan tampak oleh Buyer.
+                            Berikan alasan penolakan untuk pesanan{' '}
+                            <span className="font-mono">
+                                {rejectingOrder?.order_number}
+                            </span>
+                            . Alasan ini akan terlihat oleh buyer.
                         </DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={handleReject} className="space-y-6 mt-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="reason" className="font-bold text-xs uppercase tracking-widest">Alasan Penolakan</Label>
+
+                    <form onSubmit={handleReject} className="grid gap-4">
+                        <div className="grid gap-2">
+                            <Label htmlFor="reason">Alasan penolakan</Label>
                             <Input
                                 id="reason"
                                 value={data.reason}
-                                onChange={e => setData('reason', e.target.value)}
-                                className="rounded-xl h-12 bg-muted/50 border-none focus-visible:ring-2 focus-visible:ring-destructive"
-                                placeholder="..."
+                                onChange={(e) => setData('reason', e.target.value)}
+                                placeholder="Contoh: stok produk tidak tersedia"
                                 required
                             />
                         </div>
                         <DialogFooter>
+                            <DialogClose asChild>
+                                <Button type="button" variant="outline">
+                                    Batal
+                                </Button>
+                            </DialogClose>
                             <Button
                                 type="submit"
-                                disabled={processing}
                                 variant="destructive"
-                                className="w-full h-12 rounded-full font-black text-lg shadow-xl shadow-destructive/20"
+                                disabled={processing}
                             >
-                                {processing ? <Loader2 className="animate-spin mr-2" /> : 'Konfirmasi Penolakan'}
+                                {processing && (
+                                    <Loader2 className="animate-spin" />
+                                )}
+                                Konfirmasi penolakan
                             </Button>
                         </DialogFooter>
                     </form>
                 </DialogContent>
             </Dialog>
 
-            {/* Deletion Dialog */}
-            <Dialog open={!!deletingOrder} onOpenChange={(val) => !val && setDeletingOrder(null)}>
-                <DialogContent className="rounded-[2.5rem] p-0 border-none shadow-2xl overflow-hidden sm:max-w-md">
-                    <DialogHeader className="p-8 pb-0">
-                        <DialogTitle className="text-2xl font-black italic flex items-center gap-2 tracking-tight uppercase text-destructive">
-                            <Trash2 className="h-6 w-6" />
-                            Hapus Pesanan?
-                        </DialogTitle>
-                        <DialogDescription className="font-bold text-muted-foreground text-[10px] uppercase tracking-widest">
-                            Tindakan ini permanen dan tidak dapat dibatalkan.
-                        </DialogDescription>
-                    </DialogHeader>
+            {/* Permanent deletion */}
+            <AlertDialog
+                open={!!deletingOrder}
+                onOpenChange={(val) => !val && setDeletingOrder(null)}
+            >
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            Hapus pesanan permanen?
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            Tindakan ini tidak dapat dibatalkan. Pesanan akan
+                            dihapus dari sistem beserta seluruh itemnya.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
 
-                    <div className="p-8 space-y-6">
-                        <div className="bg-destructive/5 p-6 rounded-2xl border-2 border-destructive/10 space-y-3">
-                            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-muted-foreground/50">
-                                <span>ID PESANAN</span>
-                                <span className="text-foreground">#{deletingOrder?.id.slice(0, 8)}</span>
-                            </div>
-                            <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-muted-foreground/50">
-                                <span>TOTAL TAGIHAN</span>
-                                <span className="text-destructive">{deletingOrder ? formatCurrency(deletingOrder.total_amount) : ''}</span>
-                            </div>
+                    <div className="rounded-md border text-sm">
+                        <div className="flex items-center justify-between gap-4 px-4 py-3">
+                            <span className="text-muted-foreground">
+                                No. pesanan
+                            </span>
+                            <span className="font-mono">
+                                {deletingOrder?.order_number}
+                            </span>
                         </div>
-
-                        <DialogFooter className="flex-col sm:flex-row gap-3">
-                            <Button
-                                variant="ghost"
-                                className="rounded-full font-black italic uppercase text-xs tracking-widest"
-                                onClick={() => setDeletingOrder(null)}
-                            >
-                                Batal
-                            </Button>
-                            <Button
-                                variant="destructive"
-                                className="flex-1 rounded-full h-12 font-black italic uppercase text-xs tracking-widest shadow-lg shadow-destructive/20"
-                                onClick={() => deletingOrder && handleDelete(deletingOrder.id)}
-                            >
-                                YA, HAPUS PERMANEN
-                            </Button>
-                        </DialogFooter>
+                        <Separator />
+                        <div className="flex items-center justify-between gap-4 px-4 py-3">
+                            <span className="text-muted-foreground">
+                                Total tagihan
+                            </span>
+                            <span className="font-medium tabular-nums">
+                                {deletingOrder
+                                    ? formatCurrency(deletingOrder.total_amount)
+                                    : '—'}
+                            </span>
+                        </div>
                     </div>
-                </DialogContent>
-            </Dialog>
 
-            {/* Export Report Modal */}
-            <Dialog open={isReportModalOpen} onOpenChange={setIsReportModalOpen}>
-                <DialogContent className="rounded-[2.5rem] p-0 border-none shadow-2xl overflow-hidden sm:max-w-md">
-                    <DialogHeader className="p-8 pb-0">
-                        <DialogTitle className="text-2xl font-black italic flex items-center gap-2 tracking-tight uppercase text-primary">
-                            <Filter className="h-6 w-6" />
-                            Export Laporan Pesanan
-                        </DialogTitle>
-                        <DialogDescription className="font-bold text-muted-foreground text-[10px] uppercase tracking-widest">
-                            Generate laporan dalam format PDF atau Excel.
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Batal</AlertDialogCancel>
+                        <AlertDialogAction
+                            className={buttonVariants({
+                                variant: 'destructive',
+                            })}
+                            onClick={() =>
+                                deletingOrder && handleDelete(deletingOrder.id)
+                            }
+                        >
+                            <Trash2 /> Hapus permanen
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Export report */}
+            <Dialog
+                open={isReportModalOpen}
+                onOpenChange={setIsReportModalOpen}
+            >
+                <DialogContent className="sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>Export laporan pesanan</DialogTitle>
+                        <DialogDescription>
+                            Pilih cakupan data dan format laporan yang ingin
+                            dibuat.
                         </DialogDescription>
                     </DialogHeader>
 
-                    <div className="p-8 space-y-6">
-                        <div className="space-y-4">
-                            <div className="space-y-2">
-                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Jenis Pesanan</Label>
+                    <div className="grid gap-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="report-type">
+                                    Jenis pesanan
+                                </Label>
                                 <Select
                                     value={reportData.jenis_pesanan}
-                                    onValueChange={(val) => setReportData(prev => ({ ...prev, jenis_pesanan: val }))}
+                                    onValueChange={(val) =>
+                                        setReportData((prev) => ({
+                                            ...prev,
+                                            jenis_pesanan: val,
+                                        }))
+                                    }
                                 >
-                                    <SelectTrigger className="h-12 rounded-2xl border-2 font-bold focus:ring-primary/20 bg-muted/30">
-                                        <SelectValue placeholder="Pilih Jenis" />
+                                    <SelectTrigger
+                                        id="report-type"
+                                        className="w-full"
+                                    >
+                                        <SelectValue placeholder="Pilih jenis" />
                                     </SelectTrigger>
-                                    <SelectContent className="rounded-2xl border-none shadow-2xl">
-                                        <SelectItem value="ALL" className="font-bold">SEMUA JENIS</SelectItem>
-                                        <SelectItem value="awal bulan" className="font-bold text-xs">AWAL BULAN</SelectItem>
-                                        <SelectItem value="akhir bulan" className="font-bold text-xs">AKHIR BULAN</SelectItem>
-                                        <SelectItem value="pertengahan bulan" className="font-bold text-xs">PERTENGAHAN BULAN</SelectItem>
-                                        <SelectItem value="Lembur" className="font-bold text-xs">LEMBUR</SelectItem>
-                                        <SelectItem value="tambahan bulan ini" className="font-bold text-xs">TAMBAHAN BULAN INI</SelectItem>
-                                        <SelectItem value="opening" className="font-bold text-xs">OPENING</SelectItem>
-                                        <SelectItem value="teknisi" className="font-bold text-xs">TEKNISI</SelectItem>
+                                    <SelectContent>
+                                        <SelectItem value="ALL">
+                                            Semua jenis
+                                        </SelectItem>
+                                        {(availableTypes as string[]).map(
+                                            (type) => (
+                                                <SelectItem
+                                                    key={type}
+                                                    value={type}
+                                                    className="capitalize"
+                                                >
+                                                    {type}
+                                                </SelectItem>
+                                            ),
+                                        )}
                                     </SelectContent>
                                 </Select>
                             </div>
 
-                            <div className="space-y-2">
-                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Filter Tier</Label>
+                            <div className="grid gap-2">
+                                <Label htmlFor="report-tier">Tier</Label>
                                 <Select
                                     value={reportData.tier_id}
-                                    onValueChange={(val) => setReportData(prev => ({ ...prev, tier_id: val }))}
+                                    onValueChange={(val) =>
+                                        setReportData((prev) => ({
+                                            ...prev,
+                                            tier_id: val,
+                                        }))
+                                    }
                                 >
-                                    <SelectTrigger className="h-12 rounded-2xl border-2 font-bold focus:ring-primary/20 bg-muted/30">
-                                        <SelectValue placeholder="Pilih Tier" />
+                                    <SelectTrigger
+                                        id="report-tier"
+                                        className="w-full"
+                                    >
+                                        <SelectValue placeholder="Pilih tier" />
                                     </SelectTrigger>
-                                    <SelectContent className="rounded-2xl border-none shadow-2xl">
-                                        <SelectItem value="ALL" className="font-bold text-xs uppercase tracking-widest">SEMUA TIER</SelectItem>
+                                    <SelectContent>
+                                        <SelectItem value="ALL">
+                                            Semua tier
+                                        </SelectItem>
                                         {tiers?.map((tier: any) => (
-                                            <SelectItem key={tier.id} value={tier.id} className="font-bold text-xs uppercase tracking-widest leading-relaxed">
+                                            <SelectItem
+                                                key={tier.id}
+                                                value={tier.id}
+                                            >
                                                 {tier.name}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
                             </div>
+                        </div>
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground text-primary">Tanggal Mulai</Label>
-                                    <Input
-                                        type="date"
-                                        value={reportData.start_date}
-                                        onChange={(e) => setReportData(prev => ({ ...prev, start_date: e.target.value }))}
-                                        className="h-12 rounded-2xl border-2 font-bold focus:ring-primary/20 bg-muted/30"
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground text-primary">Tanggal Selesai</Label>
-                                    <Input
-                                        type="date"
-                                        value={reportData.end_date}
-                                        onChange={(e) => setReportData(prev => ({ ...prev, end_date: e.target.value }))}
-                                        className="h-12 rounded-2xl border-2 font-bold focus:ring-primary/20 bg-muted/30"
-                                    />
-                                </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div className="grid gap-2">
+                                <Label htmlFor="report-start">
+                                    Tanggal mulai
+                                </Label>
+                                <Input
+                                    id="report-start"
+                                    type="date"
+                                    value={reportData.start_date}
+                                    max={reportData.end_date || undefined}
+                                    onChange={(e) =>
+                                        setReportData((prev) => ({
+                                            ...prev,
+                                            start_date: e.target.value,
+                                        }))
+                                    }
+                                />
                             </div>
-
-                            <div className="space-y-2">
-                                <Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Format Laporan</Label>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <Button
-                                        variant={reportData.format === 'pdf' ? 'default' : 'outline'}
-                                        onClick={() => setReportData(prev => ({ ...prev, format: 'pdf' }))}
-                                        className="h-12 rounded-2xl font-bold italic"
-                                    >
-                                        PDF (Format Tabel)
-                                    </Button>
-                                    <Button
-                                        variant={reportData.format === 'excel' ? 'default' : 'outline'}
-                                        onClick={() => setReportData(prev => ({ ...prev, format: 'excel' }))}
-                                        className="h-12 rounded-2xl font-bold italic"
-                                    >
-                                        EXCEL (Multi-Sheet)
-                                    </Button>
-                                </div>
+                            <div className="grid gap-2">
+                                <Label htmlFor="report-end">
+                                    Tanggal selesai
+                                </Label>
+                                <Input
+                                    id="report-end"
+                                    type="date"
+                                    value={reportData.end_date}
+                                    min={reportData.start_date || undefined}
+                                    onChange={(e) =>
+                                        setReportData((prev) => ({
+                                            ...prev,
+                                            end_date: e.target.value,
+                                        }))
+                                    }
+                                />
                             </div>
                         </div>
 
-                        <div className="bg-primary/5 p-4 rounded-2xl border-2 border-primary/10">
-                            <p className="text-[10px] font-bold text-primary italic leading-relaxed">
-                                • PDF: Tabel pesanan per halaman per cabang.<br />
-                                • Excel: Data pesanan per sheet per cabang.
+                        <div className="grid gap-2">
+                            <Label>Format laporan</Label>
+                            <ToggleGroup
+                                type="single"
+                                variant="outline"
+                                value={reportData.format}
+                                onValueChange={(val) =>
+                                    val &&
+                                    setReportData((prev) => ({
+                                        ...prev,
+                                        format: val,
+                                    }))
+                                }
+                                className="w-full"
+                            >
+                                <ToggleGroupItem
+                                    value="pdf"
+                                    className="flex-1"
+                                    aria-label="Format PDF"
+                                >
+                                    PDF
+                                </ToggleGroupItem>
+                                <ToggleGroupItem
+                                    value="excel"
+                                    className="flex-1"
+                                    aria-label="Format Excel"
+                                >
+                                    Excel
+                                </ToggleGroupItem>
+                            </ToggleGroup>
+                            <p className="text-sm text-muted-foreground">
+                                {reportData.format === 'pdf'
+                                    ? 'Tabel pesanan, satu halaman per cabang.'
+                                    : 'Data pesanan, satu sheet per cabang.'}
                             </p>
                         </div>
-
-                        <DialogFooter className="flex-col sm:flex-row gap-3">
-                            <Button
-                                variant="ghost"
-                                className="rounded-full font-black italic uppercase text-xs tracking-widest"
-                                onClick={() => setIsReportModalOpen(false)}
-                            >
-                                Batal
-                            </Button>
-                            <Button
-                                className="flex-1 rounded-full h-12 font-black italic uppercase text-xs tracking-widest shadow-lg shadow-primary/20"
-                                onClick={() => {
-                                    const url = new URL(window.location.origin + '/orders-report');
-                                    url.searchParams.append('format', reportData.format);
-                                    url.searchParams.append('jenis_pesanan', reportData.jenis_pesanan);
-                                    url.searchParams.append('tier_id', reportData.tier_id);
-
-                                    if (reportData.start_date) {
-url.searchParams.append('start_date', reportData.start_date);
-}
-
-                                    if (reportData.end_date) {
-url.searchParams.append('end_date', reportData.end_date);
-}
-
-                                    window.open(url.toString(), '_blank');
-                                    setIsReportModalOpen(false);
-                                }}
-                            >
-                                <ArrowRight className="h-4 w-4 mr-2" /> BUAT LAPORAN
-                            </Button>
-                        </DialogFooter>
                     </div>
+
+                    <DialogFooter>
+                        <DialogClose asChild>
+                            <Button variant="outline">Batal</Button>
+                        </DialogClose>
+                        <Button
+                            onClick={() => {
+                                const url = new URL(
+                                    window.location.origin + '/orders-report',
+                                );
+                                url.searchParams.append(
+                                    'format',
+                                    reportData.format,
+                                );
+                                url.searchParams.append(
+                                    'jenis_pesanan',
+                                    reportData.jenis_pesanan,
+                                );
+                                url.searchParams.append(
+                                    'tier_id',
+                                    reportData.tier_id,
+                                );
+
+                                if (reportData.start_date) {
+                                    url.searchParams.append(
+                                        'start_date',
+                                        reportData.start_date,
+                                    );
+                                }
+
+                                if (reportData.end_date) {
+                                    url.searchParams.append(
+                                        'end_date',
+                                        reportData.end_date,
+                                    );
+                                }
+
+                                window.open(url.toString(), '_blank');
+                                setIsReportModalOpen(false);
+                            }}
+                        >
+                            <Download /> Buat laporan
+                        </Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 
-            {/* Create Order Modal - Enhanced UI */}
-            <Dialog open={isCreateModalOpen} onOpenChange={(val) => {
-                setIsCreateModalOpen(val);
+            {/* Create order */}
+            <Dialog
+                open={isCreateModalOpen}
+                onOpenChange={(val) => {
+                    setIsCreateModalOpen(val);
 
-                if (!val) {
-                    createOrderForm.reset();
-                    setProductSearchQuery('');
-                }
-            }}>
-                <DialogContent className="w-full sm:w-[95dvw] md:max-w-5xl p-0 overflow-hidden border-none shadow-[0_0_80px_-15px_rgba(0,0,0,0.6)] rounded-none sm:rounded-[2.5rem] md:rounded-[3rem] h-[95dvh] sm:h-[90vh] flex flex-col focus:outline-none">
-                    <DialogHeader className="sr-only">
-                        <DialogTitle>Buat Pesanan Baru</DialogTitle>
-                        <DialogDescription>Menu pembuatan pesanan manual oleh Superadmin.</DialogDescription>
+                    if (!val) {
+                        createOrderForm.reset();
+                        setProductSearchQuery('');
+                    }
+                }}
+            >
+                <DialogContent className="flex h-[92dvh] flex-col gap-0 p-0 sm:max-w-3xl lg:max-w-5xl">
+                    <DialogHeader className="border-b p-6">
+                        <DialogTitle>Tambah pesanan</DialogTitle>
+                        <DialogDescription>
+                            Pesanan yang dibuat manual masuk dengan status
+                            PENDING dan masih perlu disetujui sebelum menjadi
+                            invoice.
+                        </DialogDescription>
                     </DialogHeader>
 
-                    {/* Premium Header - Matches OrderDetailModal */}
-                    <div className="relative overflow-hidden shrink-0 bg-emerald-500/[0.03] border-b border-sidebar-border/50">
-                        <div className="absolute top-0 left-0 w-full h-[3px] bg-emerald-500 z-20" />
-                        <div className="bg-gradient-to-br from-muted/60 via-background to-muted/20 p-8 md:p-10 relative">
-                            {/* Decorative background element */}
-                            <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/5 rounded-full blur-[100px] -translate-y-1/2 translate-x-1/3" />
-
-                            <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 relative z-10">
-                                <div className="space-y-3">
-                                    <div className="flex items-center gap-3">
-                                        <div className="bg-emerald-600 shadow-lg px-3 py-1 rounded-full text-white flex items-center gap-1.5 font-black text-[9px] md:text-[10px] tracking-[0.2em] uppercase">
-                                            <ShoppingCart className="w-3 h-3" /> NEW ORDER
-                                        </div>
-                                        <Badge variant="outline" className="rounded-full px-3 py-0.5 text-[10px] font-black border-2 border-emerald-500/30 bg-emerald-500/5 text-emerald-600 uppercase tracking-wider">
-                                            SUPERADMIN MODE
-                                        </Badge>
-                                    </div>
-                                    <h2 className="text-3xl md:text-5xl font-[1000] italic tracking-tighter text-foreground/90 uppercase leading-none">
-                                        Tambah <span className="text-emerald-600 italic">Pesanan</span>
-                                    </h2>
-                                    <div className="flex items-center gap-3 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">
-                                        <div className="flex items-center gap-2"><User className="w-3.5 h-3.5 text-emerald-600/60" /> Manual Processing</div>
-                                        <div className="w-1 h-1 rounded-full bg-emerald-600/20" />
-                                        <div className="flex items-center gap-2"><Clock className="w-3.5 h-3.5 text-emerald-600/60" /> {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-                                    </div>
-                                </div>
-
-                                <div className="text-left md:text-right w-full md:w-auto pt-6 md:pt-0 border-t md:border-none border-emerald-500/10">
-                                    <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.3em] mb-1.5 opacity-60">ESTIMASI TOTAL</p>
-                                    <p className="text-4xl md:text-6xl font-[1000] tracking-tighter leading-tight text-emerald-600 transition-all duration-500">
-                                        {formatCurrency(previewTotal)}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Main Content Area */}
-                    <div className="flex-1 overflow-hidden flex flex-col md:flex-row min-h-0 bg-background">
-                        {/* Information Panel (Left) */}
-                        <div className="w-full md:w-[350px] lg:w-[400px] border-r border-sidebar-border/30 overflow-y-auto p-6 md:p-8 space-y-8 bg-muted/[0.02]">
-                            <div className="space-y-6">
-                                <h4 className="text-[11px] uppercase font-[1000] tracking-[0.3em] text-primary/40 flex items-center gap-3">
-                                    Detail Transaksi <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent" />
-                                </h4>
-
-                                <div className="space-y-5">
-                                    <div className="space-y-2">
-                                        <Label className="text-[10px] font-black uppercase tracking-widest text-primary/60 px-1">Cabang Tujuan</Label>
-                                        <Select value={createOrderForm.data.buyer_id} onValueChange={(val) => createOrderForm.setData('buyer_id', val)}>
-                                            <SelectTrigger className="h-14 rounded-2xl border-2 border-primary/5 bg-background shadow-sm font-bold focus:ring-emerald-500/20 focus:border-emerald-500/30">
-                                                <SelectValue placeholder="Pilih Cabang..." />
-                                            </SelectTrigger>
-                                            <SelectContent className="rounded-2xl border-none shadow-[0_20px_50px_-12px_rgba(0,0,0,0.3)] p-2">
-                                                {buyers?.map((b: any) => (
-                                                    <SelectItem key={b.id} value={b.id} className="rounded-xl p-3 focus:bg-emerald-50 transition-colors">
-                                                        <div className="flex flex-col gap-0.5">
-                                                            <span className="font-bold text-sm text-foreground">{b.branch_name || b.username}</span>
-                                                            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">{b.username}</span>
-                                                        </div>
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <Label className="text-[10px] font-black uppercase tracking-widest text-primary/60 px-1">Nama Pemesan</Label>
-                                        <Input
-                                            value={createOrderForm.data.nama_pemesan}
-                                            onChange={e => createOrderForm.setData('nama_pemesan', e.target.value)}
-                                            placeholder="Contoh: Bpk. Slamet / Admin Cabang"
-                                            className="h-14 rounded-2xl border-2 border-primary/5 bg-background shadow-sm font-bold focus-visible:ring-emerald-500/20 focus-visible:border-emerald-500/30 px-6 italic"
-                                        />
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <Label className="text-[10px] font-black uppercase tracking-widest text-primary/60 px-1">Jenis Pesanan</Label>
-                                        <Select value={createOrderForm.data.jenis_pesanan} onValueChange={(val) => createOrderForm.setData('jenis_pesanan', val)}>
-                                            <SelectTrigger className="h-14 rounded-2xl border-2 border-primary/5 bg-background shadow-sm font-bold">
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent className="rounded-xl border-none shadow-2xl">
-                                                {(availableTypes as string[]).map(type => (
-                                                    <SelectItem key={type} value={type} className="capitalize">{type}</SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-
-                                    <div className="space-y-2">
-                                        <Label className="text-[10px] font-black uppercase tracking-widest text-primary/60 px-1">Tanggal Pesanan</Label>
-                                        <div className="relative">
-                                            <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-emerald-600/40 z-10 pointer-events-none" />
-                                            <Input
-                                                type="date"
-                                                value={createOrderForm.data.created_at}
-                                                onChange={e => createOrderForm.setData('created_at', e.target.value)}
-                                                className="h-14 rounded-2xl border-2 border-primary/5 bg-background shadow-sm font-bold focus-visible:ring-emerald-500/20 focus-visible:border-emerald-500/30 pl-12 pr-6"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="p-6 rounded-[2rem] bg-emerald-500/5 border-2 border-emerald-500/10 space-y-3">
-                                <div className="flex items-center gap-3 text-emerald-600">
-                                    <AlertCircle className="w-4 h-4 shrink-0" />
-                                    <p className="text-[10px] font-black uppercase tracking-widest leading-tight">Panduan Superadmin</p>
-                                </div>
-                                <p className="text-[10px] font-medium text-muted-foreground leading-relaxed italic">
-                                    Pesanan yang dibuat secara manual akan langsung masuk ke database sebagai status <strong>PENDING</strong> dan perlu disetujui untuk proses invoice.
-                                </p>
-                            </div>
-                        </div>
-
-                        {/* Inventory & Cart Panel (Right) */}
-                        <div className="flex-1 flex flex-col min-h-0">
-                            {/* Search Header */}
-                            <div className="p-6 md:p-8 border-b border-sidebar-border/30 bg-muted/[0.01]">
-                                <div className="relative group">
-                                    <div className="absolute inset-y-0 left-6 flex items-center pointer-events-none">
-                                        <Search className="w-5 h-5 text-emerald-600 group-focus-within:animate-pulse" />
-                                    </div>
-                                    <Input
-                                        placeholder="Cari SKU atau Nama Produk untuk ditambahkan..."
-                                        className="h-14 md:h-16 pl-14 pr-8 rounded-full border-2 border-emerald-500/10 focus-visible:ring-emerald-500/20 focus-visible:border-emerald-500/40 bg-emerald-500/[0.03] font-black italic text-sm tracking-tight placeholder:text-emerald-600/30"
-                                        value={productSearchQuery}
-                                        onChange={(e) => setProductSearchQuery(e.target.value)}
-                                        disabled={!createOrderForm.data.buyer_id}
-                                    />
-                                    {!createOrderForm.data.buyer_id && (
-                                        <div className="absolute inset-0 bg-background/60 backdrop-blur-[1px] rounded-full flex items-center justify-center">
-                                            <p className="text-[10px] font-[1000] uppercase tracking-[0.3em] text-primary/40 italic">Pilih cabang terlebih dahulu</p>
-                                        </div>
-                                    )}
-
-                                    {/* Search Results Dropdown */}
-                                    {filteredSearchProducts.length > 0 && (
-                                        <div className="absolute top-full left-0 right-0 mt-4 bg-background/95 backdrop-blur-xl border-2 border-emerald-500/20 rounded-[2.5rem] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.4)] z-[100] overflow-hidden divide-y divide-emerald-500/5 ring-8 ring-emerald-500/[0.03] animate-in zoom-in-95 fade-in duration-200">
-                                            {filteredSearchProducts.map(p => (
-                                                <button
-                                                    key={p.id}
-                                                    type="button"
-                                                    className="w-full text-left p-6 md:p-7 hover:bg-emerald-500/10 flex items-center justify-between group/item transition-all cursor-pointer"
-                                                    onClick={() => {
-                                                        const existing = createOrderForm.data.items.find(i => i.product_id === p.id);
-
-                                                        const buyer = buyers.find((b: any) => b.id === createOrderForm.data.buyer_id);
-                                                        const tierId = buyer ? buyer.tier_id : null;
-                                                        const price = getProductTierPrice(p, tierId);
-
-                                                        if (existing) {
-                                                            createOrderForm.setData('items', createOrderForm.data.items.map(i =>
-                                                                i.product_id === p.id ? { ...i, quantity: i.quantity + 1 } : i
-                                                            ));
-                                                        } else {
-                                                            createOrderForm.setData('items', [
-                                                                ...createOrderForm.data.items,
-                                                                { product_id: p.id, quantity: 1, name: p.name, sku: p.sku, price: price }
-                                                            ]);
-                                                        }
-
-                                                        setProductSearchQuery('');
-                                                    }}
+                    <div className="grid flex-1 gap-4 overflow-y-auto p-6 lg:grid-cols-[320px_1fr] lg:items-start">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-base">
+                                    Detail transaksi
+                                </CardTitle>
+                                <CardDescription>
+                                    Tujuan dan waktu pesanan.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="grid gap-4">
+                                <div className="grid gap-2">
+                                    <Label htmlFor="create-buyer">
+                                        Cabang tujuan
+                                    </Label>
+                                    <Select
+                                        value={createOrderForm.data.buyer_id}
+                                        onValueChange={(val) =>
+                                            createOrderForm.setData(
+                                                'buyer_id',
+                                                val,
+                                            )
+                                        }
+                                    >
+                                        <SelectTrigger
+                                            id="create-buyer"
+                                            className="w-full"
+                                        >
+                                            <SelectValue placeholder="Pilih cabang" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {buyers?.map((b: any) => (
+                                                <SelectItem
+                                                    key={b.id}
+                                                    value={b.id}
                                                 >
-                                                    <div className="flex items-center gap-5">
-                                                        <div className="h-14 w-14 rounded-2xl bg-emerald-600 shadow-lg flex items-center justify-center text-white font-[1000] italic text-sm group-hover/item:scale-110 transition-transform">
-                                                            <Package className="w-7 h-7" />
-                                                        </div>
-                                                        <div>
-                                                            <p className="font-[1000] text-base md:text-lg text-foreground tracking-tighter line-clamp-1 uppercase italic leading-none mb-1.5">{p.name}</p>
-                                                            <div className="flex items-center gap-3">
-                                                                <Badge variant="outline" className="text-[9px] font-black uppercase tracking-widest border-emerald-500/20 text-emerald-600">SKU: {p.sku}</Badge>
-                                                                <p className="text-[10px] font-black text-muted-foreground italic uppercase">
-                                                                    {formatCurrency(getProductTierPrice(p, buyers.find((b: any) => b.id === createOrderForm.data.buyer_id)?.tier_id))}
-                                                                </p>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div className="bg-emerald-500/10 p-2.5 rounded-full text-emerald-600 group-hover/item:bg-emerald-600 group-hover/item:text-white transition-all">
-                                                        <Plus className="w-5 h-5" />
-                                                    </div>
-                                                </button>
+                                                    {b.branch_name || b.username}
+                                                </SelectItem>
                                             ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                <div className="grid gap-2">
+                                    <Label htmlFor="create-name">
+                                        Nama pemesan
+                                    </Label>
+                                    <Input
+                                        id="create-name"
+                                        value={
+                                            createOrderForm.data.nama_pemesan
+                                        }
+                                        onChange={(e) =>
+                                            createOrderForm.setData(
+                                                'nama_pemesan',
+                                                e.target.value,
+                                            )
+                                        }
+                                        placeholder="Contoh: Bpk. Slamet"
+                                    />
+                                </div>
+
+                                <div className="grid gap-2">
+                                    <Label htmlFor="create-type">
+                                        Jenis pesanan
+                                    </Label>
+                                    <Select
+                                        value={
+                                            createOrderForm.data.jenis_pesanan
+                                        }
+                                        onValueChange={(val) =>
+                                            createOrderForm.setData(
+                                                'jenis_pesanan',
+                                                val,
+                                            )
+                                        }
+                                    >
+                                        <SelectTrigger
+                                            id="create-type"
+                                            className="w-full capitalize"
+                                        >
+                                            <SelectValue placeholder="Pilih jenis" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {(availableTypes as string[]).map(
+                                                (type) => (
+                                                    <SelectItem
+                                                        key={type}
+                                                        value={type}
+                                                        className="capitalize"
+                                                    >
+                                                        {type}
+                                                    </SelectItem>
+                                                ),
+                                            )}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                <div className="grid gap-2">
+                                    <Label htmlFor="create-date">
+                                        Tanggal pesanan
+                                    </Label>
+                                    <Input
+                                        id="create-date"
+                                        type="date"
+                                        value={createOrderForm.data.created_at}
+                                        onChange={(e) =>
+                                            createOrderForm.setData(
+                                                'created_at',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </div>
+                            </CardContent>
+                        </Card>
+
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-base">
+                                    Item pesanan
+                                </CardTitle>
+                                <CardDescription>
+                                    {createOrderForm.data.items.length} item
+                                    dipilih. Harga mengikuti tier cabang dan
+                                    masih bisa disesuaikan.
+                                </CardDescription>
+                            </CardHeader>
+
+                            <CardContent>
+                                <div className="relative">
+                                    <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                                    <Input
+                                        className="pl-9"
+                                        placeholder={
+                                            createOrderForm.data.buyer_id
+                                                ? 'Cari nama produk atau SKU'
+                                                : 'Pilih cabang terlebih dahulu'
+                                        }
+                                        value={productSearchQuery}
+                                        onChange={(e) =>
+                                            setProductSearchQuery(
+                                                e.target.value,
+                                            )
+                                        }
+                                        disabled={
+                                            !createOrderForm.data.buyer_id
+                                        }
+                                    />
+
+                                    {filteredSearchProducts.length > 0 && (
+                                        <div className="absolute top-full right-0 left-0 z-50 mt-2 overflow-hidden rounded-md border bg-popover shadow-md">
+                                            {filteredSearchProducts.map((p) => {
+                                                const buyer = buyers.find(
+                                                    (b: any) =>
+                                                        b.id ===
+                                                        createOrderForm.data
+                                                            .buyer_id,
+                                                );
+                                                const price =
+                                                    getProductTierPrice(
+                                                        p,
+                                                        buyer
+                                                            ? buyer.tier_id
+                                                            : null,
+                                                    );
+
+                                                return (
+                                                    <button
+                                                        key={p.id}
+                                                        type="button"
+                                                        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-accent"
+                                                        onClick={() => {
+                                                            const existing =
+                                                                createOrderForm.data.items.find(
+                                                                    (i) =>
+                                                                        i.product_id ===
+                                                                        p.id,
+                                                                );
+
+                                                            if (existing) {
+                                                                createOrderForm.setData(
+                                                                    'items',
+                                                                    createOrderForm.data.items.map(
+                                                                        (i) =>
+                                                                            i.product_id ===
+                                                                            p.id
+                                                                                ? {
+                                                                                      ...i,
+                                                                                      quantity:
+                                                                                          i.quantity +
+                                                                                          1,
+                                                                                  }
+                                                                                : i,
+                                                                    ),
+                                                                );
+                                                            } else {
+                                                                createOrderForm.setData(
+                                                                    'items',
+                                                                    [
+                                                                        ...createOrderForm
+                                                                            .data
+                                                                            .items,
+                                                                        {
+                                                                            product_id:
+                                                                                p.id,
+                                                                            quantity: 1,
+                                                                            name: p.name,
+                                                                            sku: p.sku,
+                                                                            price: price,
+                                                                        },
+                                                                    ],
+                                                                );
+                                                            }
+
+                                                            setProductSearchQuery(
+                                                                '',
+                                                            );
+                                                        }}
+                                                    >
+                                                        <span className="min-w-0">
+                                                            <span className="block truncate font-medium">
+                                                                {p.name}
+                                                            </span>
+                                                            <span className="block truncate text-xs text-muted-foreground">
+                                                                {p.sku} ·{' '}
+                                                                {formatCurrency(
+                                                                    price,
+                                                                )}
+                                                            </span>
+                                                        </span>
+                                                        <Plus className="size-4 shrink-0 text-muted-foreground" />
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </div>
-                            </div>
+                            </CardContent>
 
-                            {/* Item List / Cart View */}
-                            <div className="flex-1 overflow-y-auto p-6 md:p-10 space-y-6 custom-scrollbar bg-emerald-500/[0.01]">
-                                <h4 className="text-[11px] uppercase font-[1000] tracking-[0.3em] text-emerald-600/40 flex items-center gap-3">
-                                    Item Pesanan <span className="bg-emerald-600/10 text-emerald-600 px-2 py-0.5 rounded-md text-[9px]">{createOrderForm.data.items.length} ITEM</span> <div className="h-px flex-1 bg-gradient-to-r from-emerald-600/20 to-transparent" />
-                                </h4>
-
-                                <div className="space-y-4">
-                                    {createOrderForm.data.items.length === 0 ? (
-                                        <div className="h-64 flex flex-col items-center justify-center space-y-5 opacity-20 text-center px-10">
-                                            <div className="h-24 w-24 rounded-full bg-emerald-600/10 flex items-center justify-center">
-                                                <ShoppingCart className="w-10 h-10 text-emerald-600" />
-                                            </div>
-                                            <div className="space-y-1">
-                                                <p className="text-xs font-[1000] uppercase tracking-[0.4em] text-emerald-600">Keranjang Kosong</p>
-                                                <p className="text-[10px] font-bold italic text-muted-foreground">Cari produk di atas untuk mulai menambahkan item pesanan.</p>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        createOrderForm.data.items.map((item, idx) => (
-                                            <div key={item.product_id} className="relative group p-6 rounded-[2.5rem] bg-background border-2 border-primary/5 hover:border-emerald-500/20 hover:shadow-2xl hover:shadow-emerald-500/5 transition-all duration-300 flex flex-col sm:flex-row items-center justify-between gap-6 overflow-hidden">
-                                                {/* Background Accent */}
-                                                <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-600/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity" />
-
-                                                <div className="flex items-center gap-5 w-full sm:w-auto">
-                                                    <div className="h-16 w-16 rounded-[1.5rem] bg-emerald-600 flex items-center justify-center text-white shadow-xl flex-shrink-0 group-hover:rotate-6 transition-transform">
-                                                        <Package className="w-8 h-8" />
-                                                    </div>
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="font-[1000] text-base md:text-lg tracking-tighter text-foreground line-clamp-1 truncate uppercase italic leading-none mb-2">{item.name}</p>
-                                                        <div className="flex flex-wrap items-center gap-3">
-                                                            <Badge variant="outline" className="text-[9px] uppercase font-black tracking-widest border-emerald-500/20 text-emerald-600 shrink-0">SKU: {item.sku}</Badge>
-                                                            <div className="flex items-center gap-2 bg-emerald-500/5 rounded-lg px-2 py-1 border border-emerald-500/10">
-                                                                <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest italic shrink-0">Harga/Unit:</span>
-                                                                <div className="relative">
-                                                                    <span className="absolute left-1.5 top-1/2 -translate-y-1/2 text-[10px] font-black text-emerald-600 opacity-40">Rp</span>
-                                                                    <Input 
+                            <CardContent className="px-0">
+                                {createOrderForm.data.items.length === 0 ? (
+                                    <Empty className="border-t">
+                                        <EmptyHeader>
+                                            <EmptyMedia variant="icon">
+                                                <ShoppingCart />
+                                            </EmptyMedia>
+                                            <EmptyTitle>
+                                                Belum ada item
+                                            </EmptyTitle>
+                                            <EmptyDescription>
+                                                Cari produk di kolom pencarian
+                                                untuk menambahkan item pesanan.
+                                            </EmptyDescription>
+                                        </EmptyHeader>
+                                    </Empty>
+                                ) : (
+                                    <div className="overflow-x-auto border-t">
+                                        <Table>
+                                            <TableHeader>
+                                                <TableRow>
+                                                    <TableHead>
+                                                        Produk
+                                                    </TableHead>
+                                                    <TableHead className="w-40">
+                                                        Harga satuan
+                                                    </TableHead>
+                                                    <TableHead className="w-36">
+                                                        Qty
+                                                    </TableHead>
+                                                    <TableHead className="text-right">
+                                                        Subtotal
+                                                    </TableHead>
+                                                    <TableHead className="w-12">
+                                                        <span className="sr-only">
+                                                            Hapus
+                                                        </span>
+                                                    </TableHead>
+                                                </TableRow>
+                                            </TableHeader>
+                                            <TableBody>
+                                                {createOrderForm.data.items.map(
+                                                    (item, idx) => (
+                                                        <TableRow
+                                                            key={
+                                                                item.product_id
+                                                            }
+                                                        >
+                                                            <TableCell>
+                                                                <div className="font-medium">
+                                                                    {item.name}
+                                                                </div>
+                                                                <div className="text-xs text-muted-foreground">
+                                                                    {item.sku}
+                                                                </div>
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Input
+                                                                    type="number"
+                                                                    min={0}
+                                                                    aria-label={`Harga satuan ${item.name}`}
+                                                                    className="h-8 tabular-nums"
+                                                                    value={
+                                                                        item.price ??
+                                                                        0
+                                                                    }
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) => {
+                                                                        const val =
+                                                                            parseFloat(
+                                                                                e
+                                                                                    .target
+                                                                                    .value,
+                                                                            ) ||
+                                                                            0;
+                                                                        createOrderForm.setData(
+                                                                            'items',
+                                                                            createOrderForm.data.items.map(
+                                                                                (
+                                                                                    it,
+                                                                                    i,
+                                                                                ) =>
+                                                                                    i ===
+                                                                                    idx
+                                                                                        ? {
+                                                                                              ...it,
+                                                                                              price: val,
+                                                                                          }
+                                                                                        : it,
+                                                                            ),
+                                                                        );
+                                                                    }}
+                                                                />
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <div className="flex items-center gap-1">
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="outline"
+                                                                        size="icon"
+                                                                        className="size-8 shrink-0"
+                                                                        aria-label={`Kurangi ${item.name}`}
+                                                                        onClick={() =>
+                                                                            createOrderForm.setData(
+                                                                                'items',
+                                                                                createOrderForm.data.items.map(
+                                                                                    (
+                                                                                        it,
+                                                                                        i,
+                                                                                    ) =>
+                                                                                        i ===
+                                                                                        idx
+                                                                                            ? {
+                                                                                                  ...it,
+                                                                                                  quantity:
+                                                                                                      Math.max(
+                                                                                                          1,
+                                                                                                          it.quantity -
+                                                                                                              1,
+                                                                                                      ),
+                                                                                              }
+                                                                                            : it,
+                                                                                ),
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Minus />
+                                                                    </Button>
+                                                                    <Input
                                                                         type="number"
-                                                                        className="h-7 w-28 pl-6 pr-2 text-[11px] font-[1000] rounded-md border-emerald-500/20 focus:border-emerald-500/40 bg-white shadow-sm"
-                                                                        value={item.price || 0}
-                                                                        onChange={(e) => {
-                                                                            const val = parseFloat(e.target.value) || 0;
-                                                                            createOrderForm.setData('items', createOrderForm.data.items.map((it, i) =>
-                                                                                i === idx ? { ...it, price: val } : it
-                                                                            ));
+                                                                        min={1}
+                                                                        aria-label={`Jumlah ${item.name}`}
+                                                                        className="h-8 w-14 px-1 text-center tabular-nums"
+                                                                        value={
+                                                                            item.quantity
+                                                                        }
+                                                                        onChange={(
+                                                                            e,
+                                                                        ) => {
+                                                                            const val =
+                                                                                parseInt(
+                                                                                    e
+                                                                                        .target
+                                                                                        .value,
+                                                                                ) ||
+                                                                                1;
+                                                                            createOrderForm.setData(
+                                                                                'items',
+                                                                                createOrderForm.data.items.map(
+                                                                                    (
+                                                                                        it,
+                                                                                        i,
+                                                                                    ) =>
+                                                                                        i ===
+                                                                                        idx
+                                                                                            ? {
+                                                                                                  ...it,
+                                                                                                  quantity:
+                                                                                                      Math.max(
+                                                                                                          1,
+                                                                                                          val,
+                                                                                                      ),
+                                                                                              }
+                                                                                            : it,
+                                                                                ),
+                                                                            );
                                                                         }}
                                                                     />
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="outline"
+                                                                        size="icon"
+                                                                        className="size-8 shrink-0"
+                                                                        aria-label={`Tambah ${item.name}`}
+                                                                        onClick={() =>
+                                                                            createOrderForm.setData(
+                                                                                'items',
+                                                                                createOrderForm.data.items.map(
+                                                                                    (
+                                                                                        it,
+                                                                                        i,
+                                                                                    ) =>
+                                                                                        i ===
+                                                                                        idx
+                                                                                            ? {
+                                                                                                  ...it,
+                                                                                                  quantity:
+                                                                                                      it.quantity +
+                                                                                                      1,
+                                                                                              }
+                                                                                            : it,
+                                                                                ),
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <Plus />
+                                                                    </Button>
                                                                 </div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <div className="flex items-center gap-6 w-full sm:w-auto justify-between sm:justify-end border-t sm:border-none pt-4 sm:pt-0">
-                                                    <div className="flex flex-col items-start sm:items-center">
-                                                        <p className="text-[9px] font-black uppercase text-muted-foreground mb-1.5 px-1 opacity-50">Kuantitas</p>
-                                                        <div className="flex items-center gap-2 bg-muted/30 rounded-2xl p-1.5 border border-primary/5">
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="h-9 w-9 rounded-xl text-emerald-600 hover:bg-emerald-600 hover:text-white transition-all shadow-sm"
-                                                                onClick={() => createOrderForm.setData('items', createOrderForm.data.items.map((it, i) =>
-                                                                    i === idx ? { ...it, quantity: Math.max(1, it.quantity - 1) } : it
-                                                                ))}
-                                                            >
-                                                                <Minus className="w-4 h-4" />
-                                                            </Button>
-                                                            <Input
-                                                                type="number"
-                                                                className="w-12 h-9 text-center p-0 border-none bg-transparent font-black text-sm tabular-nums focus-visible:ring-0"
-                                                                value={item.quantity}
-                                                                onChange={(e) => {
-                                                                    const val = parseInt(e.target.value) || 1;
-                                                                    createOrderForm.setData('items', createOrderForm.data.items.map((it, i) =>
-                                                                        i === idx ? { ...it, quantity: Math.max(1, val) } : it
-                                                                    ));
-                                                                }}
-                                                            />
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="icon"
-                                                                className="h-9 w-9 rounded-xl text-emerald-600 hover:bg-emerald-600 hover:text-white transition-all shadow-sm"
-                                                                onClick={() => createOrderForm.setData('items', createOrderForm.data.items.map((it, i) =>
-                                                                    i === idx ? { ...it, quantity: it.quantity + 1 } : it
-                                                                ))}
-                                                            >
-                                                                <Plus className="w-4 h-4" />
-                                                            </Button>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="text-right min-w-[120px]">
-                                                        <p className="text-[9px] font-black uppercase text-emerald-600 mb-1 px-1 opacity-60">Subtotal</p>
-                                                        <p className="font-[1000] text-xl md:text-2xl text-emerald-600 tracking-tighter italic leading-none">{formatCurrency((item.price || 0) * item.quantity)}</p>
-                                                    </div>
-
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-12 w-12 rounded-2xl text-destructive/30 hover:text-destructive hover:bg-destructive/10 border border-transparent hover:border-destructive/20 transition-all ml-2"
-                                                        onClick={() => createOrderForm.setData('items', createOrderForm.data.items.filter((_, i) => i !== idx))}
-                                                    >
-                                                        <Trash2 className="w-5 h-5" />
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        ))
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                                                            </TableCell>
+                                                            <TableCell className="text-right font-medium tabular-nums">
+                                                                {formatCurrency(
+                                                                    (item.price ||
+                                                                        0) *
+                                                                        item.quantity,
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    className="size-8 text-muted-foreground hover:text-destructive"
+                                                                    aria-label={`Hapus ${item.name}`}
+                                                                    onClick={() =>
+                                                                        createOrderForm.setData(
+                                                                            'items',
+                                                                            createOrderForm.data.items.filter(
+                                                                                (
+                                                                                    _,
+                                                                                    i,
+                                                                                ) =>
+                                                                                    i !==
+                                                                                    idx,
+                                                                            ),
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Trash2 />
+                                                                </Button>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ),
+                                                )}
+                                            </TableBody>
+                                            <TableFooter>
+                                                <TableRow>
+                                                    <TableCell colSpan={3}>
+                                                        Total estimasi
+                                                    </TableCell>
+                                                    <TableCell className="text-right font-medium tabular-nums">
+                                                        {formatCurrency(
+                                                            previewTotal,
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell />
+                                                </TableRow>
+                                            </TableFooter>
+                                        </Table>
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
                     </div>
 
-                    {/* Premium Sticky Footer */}
-                    <DialogFooter className="p-8 md:p-10 bg-background/95 backdrop-blur-3xl border-t-2 border-primary/5 flex flex-col md:flex-row items-center justify-between gap-6 shrink-0 z-50">
-                        <div className="hidden md:flex flex-col">
-                            <p className="text-[10px] font-black text-muted-foreground uppercase tracking-[0.3em] mb-1 opacity-50">INFORMASI FINAL</p>
-                            <p className="text-sm font-bold italic text-foreground tracking-tight">
-                                {createOrderForm.data.items.length} Item Produk terpilih. Total Estimasi: <span className="text-emerald-600 font-[1000]">{formatCurrency(previewTotal)}</span>
-                            </p>
-                        </div>
-
-                        <div className="w-full md:w-auto flex flex-col sm:flex-row gap-4 items-center">
+                    <DialogFooter className="flex-row items-center justify-between border-t p-6">
+                        <p className="hidden text-sm text-muted-foreground sm:block">
+                            {createOrderForm.data.items.length} item · Total{' '}
+                            <span className="font-medium tabular-nums text-foreground">
+                                {formatCurrency(previewTotal)}
+                            </span>
+                        </p>
+                        <div className="flex gap-2">
                             <Button
                                 variant="outline"
                                 onClick={() => {
@@ -1197,9 +1748,8 @@ url.searchParams.append('end_date', reportData.end_date);
                                     createOrderForm.reset();
                                     setProductSearchQuery('');
                                 }}
-                                className="w-full sm:w-auto rounded-full px-10 h-14 md:h-16 font-black italic border-2 border-muted-foreground/20 hover:bg-muted text-xs uppercase tracking-widest transition-all"
                             >
-                                BATALKAN
+                                Batal
                             </Button>
                             <Button
                                 onClick={() => {
@@ -1208,141 +1758,189 @@ url.searchParams.append('end_date', reportData.end_date);
                                             setIsCreateModalOpen(false);
                                             createOrderForm.reset();
                                             setProductSearchQuery('');
-                                        }
+                                        },
                                     });
                                 }}
-                                disabled={createOrderForm.processing || createOrderForm.data.items.length === 0 || !createOrderForm.data.buyer_id}
-                                className="w-full sm:w-auto rounded-full px-10 md:px-16 bg-emerald-600 hover:bg-emerald-700 text-white font-[1000] italic h-14 md:h-16 shadow-[0_15px_40px_-5px_rgba(16,185,129,0.3)] text-sm md:text-lg uppercase tracking-widest transition-all hover:-translate-y-1 active:translate-y-0 disabled:opacity-30 disabled:grayscale disabled:translate-y-0"
+                                disabled={
+                                    createOrderForm.processing ||
+                                    createOrderForm.data.items.length === 0 ||
+                                    !createOrderForm.data.buyer_id
+                                }
                             >
                                 {createOrderForm.processing ? (
-                                    <Loader2 className="w-7 h-7 animate-spin mr-3" />
+                                    <Loader2 className="animate-spin" />
                                 ) : (
-                                    <CheckCircle className="w-7 h-7 mr-3" />
+                                    <CheckCircle />
                                 )}
-                                SIMPAN PESANAN
+                                Simpan pesanan
                             </Button>
                         </div>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
 
-            {/* Modal Manajemen Jenis Pesanan */}
-            <Dialog open={isTypesModalOpen} onOpenChange={(open) => {
-                setIsTypesModalOpen(open);
-                if (!open) {
-                    setEditingType(null);
-                    typeForm.reset();
-                }
-            }}>
-                <DialogContent className="max-w-xl p-0 overflow-hidden border-none shadow-3xl rounded-[2.5rem] bg-background/95 backdrop-blur-3xl">
-                    <DialogHeader className="p-8 pb-4 relative overflow-hidden">
-                        <div className="flex items-center gap-4 relative z-10">
-                            <div className="h-14 w-14 rounded-2xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
-                                <Tag className="h-7 w-7 text-emerald-600" />
-                            </div>
-                            <div>
-                                <DialogTitle className="text-2xl font-[1000] italic tracking-tighter text-foreground uppercase">
-                                    PENGATURAN JENIS
-                                </DialogTitle>
-                                <DialogDescription className="text-xs font-bold text-muted-foreground uppercase tracking-widest leading-none">
-                                    Kelola daftar pilihan jenis pesanan
-                                </DialogDescription>
-                            </div>
-                        </div>
+            {/* Order type management */}
+            <Dialog
+                open={isTypesModalOpen}
+                onOpenChange={(open) => {
+                    setIsTypesModalOpen(open);
+
+                    if (!open) {
+                        setEditingType(null);
+                        typeForm.reset();
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Pengaturan jenis pesanan</DialogTitle>
+                        <DialogDescription>
+                            Kelola daftar pilihan jenis pesanan yang tersedia
+                            saat membuat pesanan.
+                        </DialogDescription>
                     </DialogHeader>
 
-                    <div className="px-8 py-4 space-y-6">
-                        {/* Form Input/Edit */}
-                        <div className="p-6 rounded-3xl bg-emerald-500/5 border-2 border-emerald-500/10 space-y-4">
-                            <div className="space-y-2">
-                                <Label className="text-[10px] font-black uppercase tracking-widest text-emerald-600 px-1">
-                                    {editingType ? 'EDIT JENIS PESANAN' : 'TAMBAH JENIS BARU'}
-                                </Label>
-                                <div className="flex gap-2">
-                                    <Input
-                                        placeholder="Contoh: awal bulan, teknisi, dll"
-                                        value={typeForm.data.name}
-                                        onChange={e => typeForm.setData('name', e.target.value)}
-                                        className="h-14 rounded-2xl border-2 border-emerald-500/10 bg-background shadow-sm font-bold px-4"
-                                    />
-                                    <Button
-                                        onClick={() => {
-                                            if (editingType) {
-                                                typeForm.patch(`/order-types/${editingType.id}`, {
-                                                    onSuccess: () => {
-                                                        setEditingType(null);
-                                                        typeForm.reset();
-                                                    }
-                                                });
-                                            } else {
-                                                typeForm.post('/order-types', {
-                                                    onSuccess: () => typeForm.reset()
-                                                });
-                                            }
-                                        }}
-                                        disabled={typeForm.processing || !typeForm.data.name}
-                                        className="h-14 aspect-square rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-200"
-                                    >
-                                        {typeForm.processing ? <Loader2 className="h-5 w-5 animate-spin" /> : (editingType ? <Check className="h-6 w-6" /> : <Plus className="h-6 w-6" />)}
-                                    </Button>
-                                    {editingType && (
-                                        <Button
-                                            onClick={() => {
-                                                setEditingType(null);
-                                                typeForm.reset();
-                                            }}
-                                            variant="ghost"
-                                            className="h-14 aspect-square rounded-2xl text-destructive hover:bg-destructive/10"
-                                        >
-                                            <X className="h-5 w-5" />
-                                        </Button>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                    <form
+                        className="grid gap-2"
+                        onSubmit={(e) => {
+                            e.preventDefault();
 
-                        {/* List Types */}
-                        <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
+                            if (editingType) {
+                                typeForm.patch(
+                                    `/order-types/${editingType.id}`,
+                                    {
+                                        onSuccess: () => {
+                                            setEditingType(null);
+                                            typeForm.reset();
+                                        },
+                                    },
+                                );
+                            } else {
+                                typeForm.post('/order-types', {
+                                    onSuccess: () => typeForm.reset(),
+                                });
+                            }
+                        }}
+                    >
+                        <Label htmlFor="type-name">
+                            {editingType
+                                ? 'Ubah jenis pesanan'
+                                : 'Tambah jenis baru'}
+                        </Label>
+                        <div className="flex gap-2">
+                            <Input
+                                id="type-name"
+                                placeholder="Contoh: awal bulan"
+                                value={typeForm.data.name}
+                                onChange={(e) =>
+                                    typeForm.setData('name', e.target.value)
+                                }
+                            />
+                            <Button
+                                type="submit"
+                                size="icon"
+                                className="shrink-0"
+                                aria-label={
+                                    editingType ? 'Simpan jenis' : 'Tambah jenis'
+                                }
+                                disabled={
+                                    typeForm.processing || !typeForm.data.name
+                                }
+                            >
+                                {typeForm.processing ? (
+                                    <Loader2 className="animate-spin" />
+                                ) : editingType ? (
+                                    <Check />
+                                ) : (
+                                    <Plus />
+                                )}
+                            </Button>
+                            {editingType && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="shrink-0"
+                                    aria-label="Batalkan perubahan"
+                                    onClick={() => {
+                                        setEditingType(null);
+                                        typeForm.reset();
+                                    }}
+                                >
+                                    <X />
+                                </Button>
+                            )}
+                        </div>
+                    </form>
+
+                    {(orderTypes as any[]).length === 0 ? (
+                        <Empty className="rounded-md border">
+                            <EmptyHeader>
+                                <EmptyMedia variant="icon">
+                                    <Tag />
+                                </EmptyMedia>
+                                <EmptyTitle>Belum ada jenis</EmptyTitle>
+                                <EmptyDescription>
+                                    Tambahkan jenis pesanan pertama melalui
+                                    kolom di atas.
+                                </EmptyDescription>
+                            </EmptyHeader>
+                        </Empty>
+                    ) : (
+                        <div className="max-h-64 divide-y overflow-y-auto rounded-md border">
                             {(orderTypes as any[]).map((type) => (
-                                <div key={type.id} className="flex items-center justify-between p-4 rounded-2xl border-2 border-primary/5 hover:border-emerald-500/30 hover:bg-emerald-500/[0.02] transition-all group">
-                                    <p className="font-bold text-foreground capitalize tracking-tight px-2">{type.name}</p>
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div
+                                    key={type.id}
+                                    className="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-3"
+                                >
+                                    <span className="truncate text-sm capitalize">
+                                        {type.name}
+                                    </span>
+                                    <div className="flex shrink-0 items-center">
                                         <Button
                                             variant="ghost"
                                             size="icon"
+                                            className="size-8 text-muted-foreground"
+                                            aria-label={`Ubah ${type.name}`}
                                             onClick={() => {
                                                 setEditingType(type);
-                                                typeForm.setData('name', type.name);
+                                                typeForm.setData(
+                                                    'name',
+                                                    type.name,
+                                                );
                                             }}
-                                            className="h-10 w-10 rounded-xl text-primary/40 hover:text-primary hover:bg-primary/10"
                                         >
-                                            <Pencil className="h-4 w-4" />
+                                            <Pencil />
                                         </Button>
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            onClick={() => {
-                                                if (confirm('Hapus jenis pesanan ini?')) {
-                                                    router.delete(`/order-types/${type.id}`);
-                                                }
-                                            }}
-                                            className="h-10 w-10 rounded-xl text-destructive/40 hover:text-destructive hover:bg-destructive/10"
+                                            className="size-8 text-muted-foreground hover:text-destructive"
+                                            aria-label={`Hapus ${type.name}`}
+                                            onClick={() =>
+                                                setConfirmAction({
+                                                    title: 'Hapus jenis pesanan?',
+                                                    description: `Jenis pesanan "${type.name}" akan dihapus permanen.`,
+                                                    confirmLabel: 'Hapus',
+                                                    run: () =>
+                                                        router.delete(
+                                                            `/order-types/${type.id}`,
+                                                        ),
+                                                })
+                                            }
                                         >
-                                            <Trash2 className="h-4 w-4" />
+                                            <Trash2 />
                                         </Button>
                                     </div>
                                 </div>
                             ))}
                         </div>
-                    </div>
+                    )}
 
-                    <DialogFooter className="p-8 bg-background/50 border-t-2 border-primary/5">
-                        <Button
-                            onClick={() => setIsTypesModalOpen(false)}
-                            className="w-full h-14 rounded-full font-black italic tracking-widest uppercase border-2 border-primary/10 hover:bg-primary/5 text-primary"
-                        >
-                            TUTUP PENGATURAN
-                        </Button>
+                    <DialogFooter>
+                        <DialogClose asChild>
+                            <Button variant="outline">Tutup</Button>
+                        </DialogClose>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

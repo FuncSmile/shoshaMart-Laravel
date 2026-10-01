@@ -1,4 +1,4 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
 
@@ -7,49 +7,73 @@ export default function AuthSplitLayout({
     title,
     description,
 }: AuthLayoutProps) {
-    const { name } = usePage().props;
-
     return (
-        <div className="relative grid h-dvh flex-col items-center justify-center px-8 sm:px-0 lg:max-w-none lg:grid-cols-2 lg:px-0">
-            <div className="relative hidden h-full flex-col bg-muted p-10 text-white lg:flex dark:border-r">
-                <div className="absolute inset-0 bg-zinc-900" />
-                <Link
-                    href={home()}
-                    className="relative z-20 flex items-center gap-3 text-lg font-bold uppercase tracking-widest"
-                >
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 p-1.5 backdrop-blur-sm border border-white/20">
-                        <img 
-                            src="/logo.png" 
-                            alt="Logo" 
-                            className="h-full w-full object-contain brightness-0 invert"
-                        />
-                    </div>
-                    {name}
-                </Link>
-            </div>
-            <div className="w-full lg:p-8">
-                <div className="mx-auto flex w-full flex-col justify-center space-y-6 sm:w-[350px]">
-                    <Link
-                        href={home()}
-                        className="relative z-20 flex items-center justify-center lg:hidden"
-                    >
-                        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5 p-2 shadow-2xl shadow-primary/10">
-                            <img 
-                                src="/logo.png" 
-                                alt="Logo" 
+        <div className="flex min-h-svh flex-col bg-background lg:h-svh">
+            <div className="grid flex-1 lg:min-h-0 lg:grid-cols-[1fr_480px]">
+                <div className="relative hidden min-h-0 flex-col bg-muted p-10 lg:flex lg:border-r">
+                    <Link href={home()} className="relative z-10 flex items-center">
+                        <div className="flex h-22 w-22 items-center justify-center">
+                            <img
+                                src="/logo.png"
+                                alt="Logo"
                                 className="h-full w-full object-contain"
                             />
                         </div>
                     </Link>
-                    <div className="flex flex-col items-start gap-2 text-left sm:items-center sm:text-center">
-                        <h1 className="text-xl font-medium">{title}</h1>
-                        <p className="text-sm text-balance text-muted-foreground">
-                            {description}
-                        </p>
+
+                    <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center gap-10 pb-10">
+                        <h1 className="max-w-3xl text-center text-4xl leading-tight font-medium text-balance text-foreground xl:text-5xl">
+                         Kelola pesanan dan stok toko Anda dalam satu tempat.
+                        </h1>
+
+                        <div className="min-h-0 w-full max-w-md flex-1 overflow-hidden rounded-2xl border bg-background/50">
+                            <img
+                                src="/mart.webp"
+                                alt=""
+                                className="size-full object-cover"
+                            />
+                        </div>
                     </div>
-                    {children}
+                </div>
+
+                <div className="flex flex-col items-center justify-center gap-8 overflow-y-auto p-6 md:p-10">
+                    <Link
+                        href={home()}
+                        className="flex items-center justify-center lg:hidden"
+                    >
+                        <div className="flex h-22 w-22 items-center justify-center">
+                            <img
+                                src="/logo.png"
+                                alt="Logo"
+                                className="h-full w-full object-contain"
+                            />
+                        </div>
+                    </Link>
+
+                    <div className="w-full max-w-[350px]">
+                        {(title || description) && (
+                            <div className="mb-6">
+                                {title && (
+                                    <h2 className="text-base font-semibold">
+                                        {title}
+                                    </h2>
+                                )}
+                                {description && (
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                        {description}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {children}
+                    </div>
                 </div>
             </div>
+
+            <footer className="border-t py-5 text-center text-xs text-muted-foreground">
+                © {new Date().getFullYear()} Shosha Mart
+            </footer>
         </div>
     );
 }

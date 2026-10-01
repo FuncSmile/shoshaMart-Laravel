@@ -1,26 +1,21 @@
 import { Head, useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
-import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import AuthSplitLayout from '@/layouts/auth/auth-split-layout';
 
 import { store } from '@/routes/login';
-import { request } from '@/routes/password';
 
 type Props = {
     status?: string;
-    canResetPassword: boolean;
 };
 
-export default function Login({
-    status,
-    canResetPassword,
-}: Props) {
+export default function Login({ status }: Props) {
     const { data, setData, post, processing, errors, reset } = useForm({
         username: '',
         password: '',
@@ -38,84 +33,83 @@ export default function Login({
         <>
             <Head title="Masuk" />
 
-            <form onSubmit={submit} className="flex flex-col gap-6">
-                <div className="grid gap-6">
-                    <div className="grid gap-2">
-                        <Label htmlFor="username">Username / No. WhatsApp</Label>
-                        <Input
-                            id="username"
-                            type="text"
-                            name="username"
-                            value={data.username}
-                            onChange={(e) => setData('username', e.target.value)}
-                            required
-                            autoFocus
-                            tabIndex={1}
-                            placeholder="Username atau Nomor WhatsApp Anda"
-                        />
-                        <InputError message={errors.username} />
-                    </div>
-
-                    <div className="grid gap-2">
-                        <div className="flex items-center">
-                            <Label htmlFor="password">Kata Sandi</Label>
-                            {canResetPassword && (
-                                <TextLink
-                                    href={request()}
-                                    className="ml-auto text-sm"
-                                    tabIndex={5}
-                                >
-                                    Lupa kata sandi?
-                                </TextLink>
-                            )}
-                        </div>
-                        <PasswordInput
-                            id="password"
-                            name="password"
-                            value={data.password}
-                            onChange={(e) => setData('password', e.target.value)}
-                            required
-                            tabIndex={2}
-                            autoComplete="current-password"
-                            placeholder="Kata Sandi"
-                        />
-                        <InputError message={errors.password} />
-                    </div>
-
-                    <div className="flex items-center space-x-3">
-                        <Checkbox
-                            id="remember"
-                            name="remember"
-                            checked={data.remember}
-                            onCheckedChange={(checked) => setData('remember', !!checked)}
-                            tabIndex={3}
-                        />
-                        <Label htmlFor="remember">Ingat saya</Label>
-                    </div>
-
-                    <Button
-                        type="submit"
-                        className="mt-4 w-full"
-                        tabIndex={4}
-                        disabled={processing}
-                        data-test="login-button"
-                    >
-                        {processing && <Spinner />}
-                        Masuk
-                    </Button>
-                </div>
-            </form>
-
             {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
+                <div className="mb-6 rounded-md bg-green-50 px-4 py-2 text-center text-sm font-medium text-green-600 dark:bg-green-950/40 dark:text-green-400">
                     {status}
                 </div>
             )}
+
+            <form onSubmit={submit} className="flex flex-col gap-3">
+                <div className="space-y-1.5">
+                    <Label htmlFor="username" className="sr-only">
+                        Username / No. WhatsApp
+                    </Label>
+                    <Input
+                        id="username"
+                        type="text"
+                        name="username"
+                        value={data.username}
+                        onChange={(e) => setData('username', e.target.value)}
+                        required
+                        autoFocus
+                        tabIndex={1}
+                        placeholder="Username atau nomor WhatsApp"
+                        className="h-11"
+                    />
+                    <InputError message={errors.username} />
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label htmlFor="password" className="sr-only">
+                        Kata Sandi
+                    </Label>
+                    <PasswordInput
+                        id="password"
+                        name="password"
+                        value={data.password}
+                        onChange={(e) => setData('password', e.target.value)}
+                        required
+                        tabIndex={2}
+                        autoComplete="current-password"
+                        placeholder="Kata sandi"
+                        className="h-11"
+                    />
+                    <InputError message={errors.password} />
+                </div>
+
+                <div className="flex items-center space-x-2 py-1">
+                    <Checkbox
+                        id="remember"
+                        name="remember"
+                        checked={data.remember}
+                        onCheckedChange={(checked) =>
+                            setData('remember', !!checked)
+                        }
+                        tabIndex={3}
+                    />
+                    <Label
+                        htmlFor="remember"
+                        className="text-sm font-normal text-muted-foreground"
+                    >
+                        Ingat saya
+                    </Label>
+                </div>
+
+                <Button
+                    type="submit"
+                    className="h-11 w-full"
+                    tabIndex={4}
+                    disabled={processing}
+                    data-test="login-button"
+                >
+                    {processing && <Spinner />}
+                    Masuk
+                </Button>
+            </form>
         </>
     );
 }
 
-Login.layout = {
-    title: 'Masuk ke akun Anda',
-    description: 'Masukkan kredensial Anda di bawah untuk masuk',
-};
+Login.layout = (page: ReactNode) => (
+    <AuthSplitLayout title="Masuk ke Shosha Mart">{page}</AuthSplitLayout>
+);

@@ -145,7 +145,7 @@ return [
 
     'features' => [
         // Features::registration(),
-        Features::resetPasswords(),
+        // Features::resetPasswords(), // disabled: users table has no email column, so email-based reset cannot work
         // Features::emailVerification(),
         Features::twoFactorAuthentication([
             'confirm' => true,
