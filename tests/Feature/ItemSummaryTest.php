@@ -1,5 +1,7 @@
 <?php
 
+use App\Exports\ItemSummaryExport;
+use App\Http\Controllers\ReportController;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Tier;
@@ -7,6 +9,8 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Maatwebsite\Excel\Excel as ExcelWriter;
+use Maatwebsite\Excel\Facades\Excel;
 
 uses(RefreshDatabase::class);
 
@@ -159,6 +163,144 @@ test('item summary rejects an unknown print status', function () {
     $this->actingAs($this->superadmin)
         ->get(route('orders.item-summary', ['print_status' => 'BOGUS']))
         ->assertSessionHasErrors('print_status');
+});
+
+/**
+ * Build the same export the controller uses for the given filters.
+ */
+function buildItemSummaryExport(array $filters = []): ItemSummaryExport
+{
+    return new ItemSummaryExport(
+        app(ReportController::class)->itemSummaryExportQuery($filters)
+    );
+}
+
+test('item summary export writes tanggal, nama barang, nama pemesan and kuantitas per item', function () {
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+    makeOrderWithItem($this->buyer2, $this->tier, $this->softener, 4, 'paid');
+
+    $export = buildItemSummaryExport();
+
+    expect($export->headings())->toBe(['No', 'Tanggal', 'Nama Barang', 'Nama Pemesan', 'Kuantitas']);
+
+    $rows = $export->query()->get()->map(fn ($row) => $export->map($row))->all();
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0][1])->toBe(now()->format('d/m/Y'))
+        ->and($rows[0][2])->toBe('Sabun')
+        ->and($rows[0][3])->toBe('Cabang 1')
+        ->and($rows[0][4])->toBe(10)
+        ->and($rows[1][2])->toBe('Softener')
+        ->and($rows[1][3])->toBe('Cabang 2')
+        ->and($rows[1][4])->toBe(4);
+});
+
+test('item summary export excludes rejected, pending and cancelled orders', function () {
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+    makeOrderWithItem($this->buyer2, $this->tier, $this->sabun, 99, 'REJECTED');
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 99, 'PENDING');
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 99, 'CANCELLED');
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 99, 'APPROVED')->delete();
+
+    $rows = buildItemSummaryExport()->query()->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and((int) $rows->first()->total_quantity)->toBe(10)
+        ->and($rows->first()->branch_name)->toBe('Cabang 1');
+});
+
+test('item summary export honours the active date and print status filters', function () {
+    $old = makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+    $old->created_at = now()->subMonths(2);
+    $old->save();
+
+    makeOrderWithItem($this->buyer2, $this->tier, $this->softener, 7, 'APPROVED', isPrinted: true);
+
+    $rows = buildItemSummaryExport([
+        'start_date' => now()->subDay()->format('Y-m-d'),
+        'end_date' => now()->addDay()->format('Y-m-d'),
+        'print_status' => 'PRINTED',
+    ])->query()->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and((int) $rows->first()->total_quantity)->toBe(7);
+});
+
+test('item summary export downloads excel and csv', function (string $format, string $extension) {
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+
+    Excel::fake();
+
+    $this->actingAs($this->superadmin)
+        ->get(route('orders.item-summary-export', ['format' => $format]))
+        ->assertSuccessful();
+
+    Excel::assertDownloaded(
+        'REKAP-BARANG-'.now()->format('Y-m-d').'.'.$extension,
+        fn (ItemSummaryExport $export) => $export->query()->count() === 1
+    );
+})->with([
+    ['excel', 'xlsx'],
+    ['csv', 'csv'],
+]);
+
+test('item summary export ends with a total quantity row', function () {
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+    makeOrderWithItem($this->buyer2, $this->tier, $this->softener, 7, 'paid');
+
+    $export = buildItemSummaryExport();
+
+    $csv = Excel::raw($export, ExcelWriter::CSV);
+    $lines = array_values(array_filter(explode("\n", str_replace("\r", '', $csv))));
+
+    expect($lines[0])->toBe('"No","Tanggal","Nama Barang","Nama Pemesan","Kuantitas"')
+        ->and($lines)->toHaveCount(4)
+        ->and($lines[3])->toBe('"","","","TOTAL","17"');
+});
+
+test('item summary export numbers its rows sequentially', function () {
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+    makeOrderWithItem($this->buyer2, $this->tier, $this->sabun, 20, 'APPROVED');
+    makeOrderWithItem($this->buyer2, $this->tier, $this->softener, 3, 'APPROVED');
+
+    $csv = Excel::raw(buildItemSummaryExport(), ExcelWriter::CSV);
+
+    expect($csv)
+        ->toContain('"1",')
+        ->toContain('"2",')
+        ->toContain('"3",');
+});
+
+test('item summary export rejects an unknown format', function () {
+    makeOrderWithItem($this->buyer1, $this->tier, $this->sabun, 10, 'APPROVED');
+
+    $this->actingAs($this->superadmin)
+        ->get(route('orders.item-summary-export', ['format' => 'pdf']))
+        ->assertSessionHasErrors('format');
+});
+
+test('item summary export reports back when no data matches the filter', function () {
+    $this->actingAs($this->superadmin)
+        ->from(route('orders.item-summary'))
+        ->get(route('orders.item-summary-export', [
+            'format' => 'excel',
+            'start_date' => now()->subYears(5)->format('Y-m-d'),
+            'end_date' => now()->subYears(4)->format('Y-m-d'),
+        ]))
+        ->assertRedirect(route('orders.item-summary'))
+        ->assertSessionHas('error');
+});
+
+test('item summary export is forbidden for non superadmin roles', function () {
+    $adminTier = User::factory()->create(['role' => 'ADMIN_TIER', 'tier_id' => $this->tier->id]);
+
+    $this->actingAs($this->buyer1)
+        ->get(route('orders.item-summary-export', ['format' => 'excel']))
+        ->assertForbidden();
+
+    $this->actingAs($adminTier)
+        ->get(route('orders.item-summary-export', ['format' => 'excel']))
+        ->assertForbidden();
 });
 
 test('item summary is forbidden for non superadmin roles', function () {

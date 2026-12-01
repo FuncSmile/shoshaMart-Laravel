@@ -243,7 +243,7 @@ class OrderController extends Controller
     {
         $buyer = null;
         if ($request->user()->isSuperAdmin() && $request->has('buyer_id')) {
-            $buyer = User::findOrFail($request->validated('buyer_id'));
+            $buyer = User::where('role', 'BUYER')->findOrFail($request->validated('buyer_id'));
         }
 
         $this->orderService->createOrder(

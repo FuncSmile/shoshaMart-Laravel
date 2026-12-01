@@ -60,6 +60,12 @@ class DebtService
     public function createSettlement(User $admin, string $buyerId, string $startDate, string $endDate, UploadedFile $proof)
     {
         return DB::transaction(function () use ($admin, $buyerId, $startDate, $endDate, $proof) {
+            // Ensure the buyer exists and is actually a BUYER
+            $buyer = User::where('role', 'BUYER')->find($buyerId);
+            if (! $buyer) {
+                throw new \Exception('Buyer tidak ditemukan atau bukan role BUYER.');
+            }
+
             // Re-calculate total to ensure accuracy
             $orders = Order::where('buyer_id', $buyerId)
                 ->where('status', Order::STATUS_DEBT)

@@ -1,10 +1,10 @@
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useForm, router } from '@inertiajs/react';
 import { Loader2, Upload, AlertCircle, FileCheck } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { store as settlementsStore } from '@/routes/settlements/index';
 
 interface SettlementModalProps {
@@ -16,7 +16,7 @@ interface SettlementModalProps {
 }
 
 export function SettlementModal({ isOpen, onClose, branch, startDate, endDate }: SettlementModalProps) {
-    const { data, setData, post, processing, errors, reset } = useForm({
+    const { data, setData, processing, errors, reset } = useForm({
         buyer_id: '',
         start_date: '',
         end_date: '',
@@ -26,7 +26,9 @@ export function SettlementModal({ isOpen, onClose, branch, startDate, endDate }:
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         
-        if (!branch) return;
+        if (!branch) {
+return;
+}
 
         // Use post specifically for file uploads
         router.post(settlementsStore.url(), {
@@ -43,7 +45,9 @@ export function SettlementModal({ isOpen, onClose, branch, startDate, endDate }:
         });
     };
 
-    if (!branch) return null;
+    if (!branch) {
+return null;
+}
 
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>

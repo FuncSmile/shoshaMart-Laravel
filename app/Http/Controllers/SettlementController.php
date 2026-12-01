@@ -69,8 +69,28 @@ class SettlementController extends Controller
 
     public function store(Request $request)
     {
+        /** @var \App\Models\User $user */
+        $user = $request->user();
+
+        // Only SUPERADMIN and ADMIN_TIER can create settlements
+        if (! $user->isSuperAdmin() && ! $user->isAdminTier()) {
+            abort(403, 'Hanya Superadmin dan Admin Tier yang dapat mengajukan pelunasan.');
+        }
+
         $validated = $request->validate([
-            'buyer_id' => 'required|exists:users,id',
+            'buyer_id' => ['required', 'exists:users,id', function ($attribute, $value, $fail) use ($user) {
+                $buyer = \App\Models\User::find($value);
+                if (! $buyer) {
+                    $fail('Buyer tidak ditemukan.');
+
+                    return;
+                }
+
+                // ADMIN_TIER can only submit settlements for buyers in their own tier
+                if ($user->isAdminTier() && $buyer->tier_id !== $user->tier_id) {
+                    $fail('Anda hanya dapat mengajukan pelunasan untuk cabang di tier Anda.');
+                }
+            }],
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'proof' => 'required|file|mimes:jpg,jpeg,png,pdf|max:2048',

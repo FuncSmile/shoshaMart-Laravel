@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\ItemSummaryExport;
 use App\Exports\OrdersExport;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderType;
 use App\Models\Tier;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
+use Maatwebsite\Excel\Excel as ExcelWriter;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ReportController extends Controller
@@ -101,6 +104,7 @@ class ReportController extends Controller
         )->count();
 
         return Inertia::render('orders/item-summary', [
+            'hasAnyData' => $rows->isNotEmpty(),
             'summary' => $summary,
             'stats' => [
                 'products_count' => $summary->count(),
@@ -118,6 +122,108 @@ class ReportController extends Controller
                 'print_status' => $printStatus,
             ],
         ]);
+    }
+
+    /**
+     * Export Rekap Barang as Excel or CSV, honouring the same filters as the
+     * summary page. Columns: tanggal, nama barang, nama pemesan, kuantitas.
+     */
+    public function exportItemSummary(Request $request)
+    {
+        if (! $request->user()->isSuperAdmin()) {
+            abort(403);
+        }
+
+        $request->validate([
+            'format' => 'required|in:excel,csv',
+            'start_date' => 'nullable|date_format:Y-m-d',
+            'end_date' => 'nullable|date_format:Y-m-d',
+            'jenis_pesanan' => 'nullable|string',
+            'tier_id' => 'nullable|string',
+            'print_status' => 'nullable|in:UNPRINTED,PRINTED,ALL',
+        ]);
+
+        $format = $request->input('format');
+        $rowsQuery = $this->itemSummaryExportQuery($request->all());
+
+        if (! (clone $rowsQuery)->exists()) {
+            return back()->with('error', 'Tidak ada data rekap barang yang ditemukan untuk filter ini.');
+        }
+
+        $filename = $this->itemSummaryFilename(
+            $request->input('start_date'),
+            $request->input('end_date')
+        );
+
+        $export = new ItemSummaryExport($rowsQuery);
+
+        if ($format === 'csv') {
+            // Excel::download already streams a temporary file and cleans it up,
+            // so CSV gets the same memory friendly path as xlsx.
+            return Excel::download($export, "{$filename}.csv", ExcelWriter::CSV, [
+                'Content-Type' => 'text/csv',
+            ]);
+        }
+
+        return Excel::download($export, "{$filename}.xlsx");
+    }
+
+    /**
+     * Item rows for the Rekap Barang export: one row per order + product, so the
+     * same product ordered twice in one order collapses into a single line.
+     *
+     * Uses the same filter rules as itemSummary() so the downloaded file always
+     * matches what the user sees on screen. Rejected, pending and cancelled
+     * orders are excluded via Order::ACCEPTED_STATUSES.
+     */
+    public function itemSummaryExportQuery(array $filters): Builder
+    {
+        $jenisPesanan = $filters['jenis_pesanan'] ?? 'ALL';
+        $tierId = $filters['tier_id'] ?? 'ALL';
+        $printStatus = $filters['print_status'] ?? 'ALL';
+        $startDate = $filters['start_date'] ?? null;
+        $endDate = $filters['end_date'] ?? null;
+
+        return OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
+            ->leftJoin('users', 'users.id', '=', 'orders.buyer_id')
+            ->whereIn('orders.status', Order::ACCEPTED_STATUSES)
+            ->whereNull('orders.deleted_at')
+            ->when($jenisPesanan !== 'ALL', fn ($q) => $q->where('orders.jenis_pesanan', $jenisPesanan))
+            ->when($tierId !== 'ALL', fn ($q) => $q->where('orders.tier_id', $tierId))
+            ->when($printStatus === 'UNPRINTED', fn ($q) => $q->where('orders.is_printed', false))
+            ->when($printStatus === 'PRINTED', fn ($q) => $q->where('orders.is_printed', true))
+            ->when($startDate, fn ($q) => $q->where('orders.created_at', '>=', Carbon::createFromFormat('Y-m-d', $startDate, 'Asia/Jakarta')->startOfDay()->utc()))
+            ->when($endDate, fn ($q) => $q->where('orders.created_at', '<=', Carbon::createFromFormat('Y-m-d', $endDate, 'Asia/Jakarta')->endOfDay()->utc()))
+            ->groupBy('orders.id', 'order_items.product_id')
+            ->selectRaw('
+                orders.created_at as order_date,
+                MIN(products.name) as product_name,
+                MIN(users.username) as buyer_username,
+                MIN(users.branch_name) as branch_name,
+                SUM(order_items.quantity) as total_quantity
+            ')
+            ->orderBy('orders.created_at')
+            ->orderBy('products.name');
+    }
+
+    /**
+     * Build a readable export filename from the active date range.
+     */
+    protected function itemSummaryFilename(?string $startDate, ?string $endDate): string
+    {
+        $suffix = now()->format('Y-m-d');
+
+        if ($startDate && $endDate) {
+            $suffix = "{$startDate}_SD_{$endDate}";
+        } elseif ($startDate) {
+            $suffix = "SEJAK_{$startDate}";
+        } elseif ($endDate) {
+            $suffix = "SAMPAI_{$endDate}";
+        }
+
+        return 'REKAP-BARANG-'.$suffix;
     }
 
     public function exportOrders(Request $request)

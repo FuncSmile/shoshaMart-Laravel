@@ -1,4 +1,4 @@
-<?php
+npm audit fix<?php
 
 use Laravel\Fortify\Features;
 

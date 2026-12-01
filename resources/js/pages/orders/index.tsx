@@ -196,7 +196,9 @@ export default function OrderIndex() {
     };
 
     const confirmApprove = () => {
-        if (!approvingOrder) return;
+        if (!approvingOrder) {
+return;
+}
 
         setIsApproving(true);
         router.post(ordersApprove.url(approvingOrder.id), {}, {
@@ -294,8 +296,12 @@ export default function OrderIndex() {
     }, [productSearchQuery, availableProducts]);
 
     const getProductTierPrice = (product: any, tierId: string | null) => {
-        if (!tierId) return product.base_price;
+        if (!tierId) {
+return product.base_price;
+}
+
         const tierPrice = product.tier_prices?.find((tp: any) => tp.tier_id === tierId);
+
         return tierPrice ? tierPrice.price : product.base_price;
     };
 
@@ -303,18 +309,21 @@ export default function OrderIndex() {
     useEffect(() => {
         if (createOrderForm.data.buyer_id) {
             const buyer = buyers.find((b: any) => b.id === createOrderForm.data.buyer_id);
+
             if (buyer && createOrderForm.data.items.length > 0) {
                 const updatedItems = createOrderForm.data.items.map(item => {
                     const product = availableProducts.find(p => p.id === item.product_id);
+
                     if (product) {
                         return { ...item, price: getProductTierPrice(product, buyer.tier_id) };
                     }
+
                     return item;
                 });
                 createOrderForm.setData('items', updatedItems);
             }
         }
-    }, [createOrderForm.data.buyer_id, availableProducts]);
+    }, [createOrderForm.data.buyer_id, availableProducts, buyers]); // eslint-disable-line react-hooks/exhaustive-deps
 
     return (
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 p-4 md:p-6">

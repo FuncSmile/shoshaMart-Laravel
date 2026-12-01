@@ -19,7 +19,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Head, usePage, useForm, router } from '@inertiajs/react';
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import { ArrowUpDown, Box, Check, ChevronDown, Download, Filter, Grid, LayoutGrid, List, Loader2, MoreVertical, Package, Plus, Search, Table, Trash, Upload, X, Archive, Clock, History as HistoryIcon, ArrowUpCircle, ArrowDownCircle, UserCircle, BookOpen, FolderGit2, ShoppingBag, Users, ShoppingCart, Pencil, Trash2, GripVertical, Info, FileSpreadsheet } from 'lucide-react';
+import { Archive, ArrowDownCircle, ArrowUpCircle, Check, Download, FileSpreadsheet, GripVertical, History as HistoryIcon, Info, Loader2, Package, Pencil, Plus, ShoppingCart, Trash, Trash2, Upload, UserCircle } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import OrderController from '@/actions/App/Http/Controllers/OrderController';
 import ProductController from '@/actions/App/Http/Controllers/ProductController';
@@ -54,7 +54,6 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from '@/lib/utils';
 import productsIndex from '@/routes/products/index';
-import { stockHistory as getStockHistory } from '@/routes/api/products/index';
 
 interface Tier {
     id: string;
@@ -84,19 +83,6 @@ interface Product {
     satuan_barang: string;
     category?: string;
     tier_prices?: TierPrice[];
-}
-
-interface PaginatedProducts {
-    data: Product[];
-    links: any[];
-    meta: any;
-}
-
-interface UserAuth {
-    user: {
-        id: string;
-        role: string;
-    };
 }
 
 // Draggable Product Item for Reordering
@@ -190,7 +176,10 @@ export default function ProductsIndex() {
     }, [search, filters.search]);
 
     const getDefaultOrderType = (types: string[]) => {
-        if (!types.length) return 'awal bulan';
+        if (!types.length) {
+return 'awal bulan';
+}
+
         const today = new Date().getDate();
         
         // Logic: 28-31: akhir bulan, 15-17: pertengahan bulan, else: tambahan bulan ini
@@ -227,7 +216,7 @@ export default function ProductsIndex() {
         if (isCheckoutModalOpen) {
             cart.setData('jenis_pesanan', getDefaultOrderType(availableTypes));
         }
-    }, [isCheckoutModalOpen]);
+    }, [isCheckoutModalOpen, availableTypes]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleQuantityChange = (product_id: string, quantity: number) => {
         const existingItem = cart.data.items.find(item => item.product_id === product_id);
@@ -299,8 +288,8 @@ export default function ProductsIndex() {
     const [isStockModalOpen, setIsStockModalOpen] = useState(false);
     const [stockProduct, setStockProduct] = useState<Product | null>(null);
     const [activeStockTab, setActiveStockTab] = useState<'edit' | 'history'>('edit');
-    const [productHistory, setProductHistory] = useState<any[]>([]);
-    const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+    const [productHistory] = useState<any[]>([]);
+    const [isLoadingHistory] = useState(false);
     const stockForm = useForm({
         amount: 1,
         type: 'add' as 'add' | 'sub',
@@ -315,7 +304,10 @@ export default function ProductsIndex() {
 
     const handleStockSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!stockProduct) return;
+
+        if (!stockProduct) {
+return;
+}
 
         stockForm.post(ProductController.updateStock.url(stockProduct.id), {
             onSuccess: () => {
@@ -361,20 +353,6 @@ export default function ProductsIndex() {
             setReorderItems(data);
         } catch (error) {
             console.error("Failed to fetch products for reordering:", error);
-        }
-    };
-
-    const fetchHistory = async () => {
-        if (!stockProduct) return;
-        setIsLoadingHistory(true);
-        try {
-            const response = await fetch(getStockHistory.url({ product: stockProduct.id }));
-            const data = await response.json();
-            setProductHistory(data);
-        } catch (error) {
-            console.error('Failed to fetch history:', error);
-        } finally {
-            setIsLoadingHistory(false);
         }
     };
 

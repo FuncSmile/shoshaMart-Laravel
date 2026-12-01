@@ -47,6 +47,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/orders-bulk/invoice', [OrderController::class, 'bulkInvoice'])->name('orders.bulk-invoice');
     Route::get('/orders-print', [OrderController::class, 'printIndex'])->name('orders.print-index');
     Route::get('/orders-summary', [ReportController::class, 'itemSummary'])->name('orders.item-summary');
+    Route::get('/orders-summary-export', [ReportController::class, 'exportItemSummary'])->name('orders.item-summary-export');
     Route::get('/orders-report', [ReportController::class, 'exportOrders'])->name('orders.report');
     Route::resource('order-types', OrderTypeController::class)->only(['store', 'update', 'destroy']);
 

@@ -27,3 +27,5 @@ yarn-error.log
 /.vscode
 /.zed
 /backup.sql
+test-login.php
+shoshamart-wal

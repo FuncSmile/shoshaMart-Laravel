@@ -1,15 +1,15 @@
 import { Head, usePage, router } from '@inertiajs/react';
+import { format } from 'date-fns';
+import { id as localeId } from 'date-fns/locale';
 import { Archive, History, Package, UserCircle, Calendar, ArrowUpCircle, ArrowDownCircle } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Pagination, SearchInput } from '@/components/ui/pagination';
-import { format } from 'date-fns';
-import { id as localeId } from 'date-fns/locale';
-import { index as stockLogsIndex } from '@/routes/stock-logs/index';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { index as productsIndex } from '@/routes/products/index';
+import { index as stockLogsIndex } from '@/routes/stock-logs/index';
 
 interface StockLog {
     id: string;
@@ -52,7 +52,7 @@ export default function StockLogsIndex() {
         }, 500);
 
         return () => clearTimeout(timer);
-    }, [searchQuery, typeFilter, dateFilter]);
+    }, [searchQuery, typeFilter, dateFilter, filters]);
 
     return (
         <div className="flex flex-1 flex-col gap-8 p-6 md:p-8 lg:p-10 w-full max-w-7xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-700">

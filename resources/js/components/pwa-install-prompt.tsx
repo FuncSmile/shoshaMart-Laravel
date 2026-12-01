@@ -1,6 +1,6 @@
+import { X, Download } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { X, Download } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
     readonly platforms: string[];
@@ -32,6 +32,7 @@ export function PwaInstallPrompt() {
 
         if (isDismissed || isStandalone || ('standalone' in navigator && (navigator as any).standalone)) {
             console.log('[PWA] Bypassed prompt due to conditions');
+
             return;
         }
 
@@ -49,7 +50,9 @@ export function PwaInstallPrompt() {
 
         // Listener untuk event custom jika event ditangkap setelah komponen di-mount
         window.addEventListener('pwa-ready', () => {
-            if (window.deferredPWAEvent) handlePromptEvent(window.deferredPWAEvent);
+            if (window.deferredPWAEvent) {
+handlePromptEvent(window.deferredPWAEvent);
+}
         });
 
         // Fallback listener standar
@@ -62,7 +65,9 @@ export function PwaInstallPrompt() {
     }, []);
 
     const handleInstallClick = async () => {
-        if (!deferredPrompt) return;
+        if (!deferredPrompt) {
+return;
+}
 
         deferredPrompt.prompt();
 
@@ -81,7 +86,9 @@ export function PwaInstallPrompt() {
         setIsVisible(false);
     };
 
-    if (!isVisible) return null;
+    if (!isVisible) {
+return null;
+}
 
     return (
         <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 bg-card border-2 border-primary/20 shadow-2xl rounded-2xl p-4 z-50">

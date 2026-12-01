@@ -1,9 +1,7 @@
-import AppLayout from '@/layouts/app-layout';
 import { Head, usePage, router } from '@inertiajs/react';
 import { 
     CreditCard, 
     Calendar, 
-    Search, 
     Filter, 
     CheckCircle, 
     Clock, 
@@ -12,17 +10,14 @@ import {
     AlertCircle,
     ArrowRight,
     TrendingUp,
-    XCircle,
     Trash2
 } from 'lucide-react';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { SettlementModal } from './components/settlement-modal';
-import { index as settlementsIndex, verify as settlementsVerify, cancel as settlementsCancel } from '@/routes/settlements/index';
 import { Pagination } from '@/components/ui/pagination';
 import {
     Select,
@@ -31,6 +26,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { index as settlementsIndex, verify as settlementsVerify, cancel as settlementsCancel } from '@/routes/settlements/index';
+import { SettlementModal } from './components/settlement-modal';
 
 interface SettlementPageProps {
     auth: {
@@ -65,14 +62,7 @@ export default function SettlementIndex() {
     const [selectedBranch, setSelectedBranch] = useState<any>(null);
     const [selectedRange, setSelectedRange] = useState({ start: '', end: '' });
 
-    // Auto-filter when tier changes
-    useEffect(() => {
-        if (tierId !== (filters.tier_id || 'ALL')) {
-            handleFilter();
-        }
-    }, [tierId]);
-
-    const handleFilter = () => {
+    const handleFilter = useCallback(() => {
         router.get(settlementsIndex.url({
             query: {
                 start_date: startDate,
@@ -83,7 +73,14 @@ export default function SettlementIndex() {
             preserveState: true,
             replace: true,
         });
-    };
+    }, [startDate, endDate, tierId]);
+
+    // Auto-filter when tier changes
+    useEffect(() => {
+        if (tierId !== (filters.tier_id || 'ALL')) {
+            handleFilter();
+        }
+    }, [tierId, filters.tier_id, handleFilter]);
 
     const openSettlementModal = (row: any) => {
         setSelectedBranch(row);
